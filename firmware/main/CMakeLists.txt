@@ -1,0 +1,50 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "board.c"
+        "epd.c"
+        "gfx.c"
+        "ui.c"
+        "store.c"
+        "photos.c"
+        "weather.c"
+        "net.c"
+        "api.c"
+        "ble_prov.c"
+        "ota.c"
+        "inflate.c"
+        "emoji.c"
+        "server_url.c"
+    INCLUDE_DIRS "."
+    # Illustration des écrans d'accueil (tools/gen_artwork.py), deflate brut,
+    # et émojis Twemoji pour les 6 encres (tools/gen_emoji.py)
+    EMBED_FILES
+        "art_portrait.bin.z"
+        "art_landscape.bin.z"
+        "emoji.bin"
+    PRIV_REQUIRES
+        tk_cjson
+        qrcodegen
+        nvs_flash
+        esp_partition
+        esp_wifi
+        esp_netif
+        esp_event
+        esp_http_client
+        esp_https_ota
+        app_update
+        mbedtls
+        bt
+        esp_adc
+        esp_driver_gpio
+        esp_driver_spi
+        esp_driver_i2c
+        esp_timer
+        esp_psram
+        esp_rom
+        esp_littlefs
+        fatfs
+        sdmmc
+        esp_driver_sdspi
+        vfs
+)

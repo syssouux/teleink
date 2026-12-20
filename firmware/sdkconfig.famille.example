@@ -1,0 +1,6 @@
+# Version « famille » du firmware : adresse du serveur et code d'inscription gravés.
+# Copier ce fichier en sdkconfig.famille (jamais publié : voir .gitignore), le
+# remplir, puis compiler (firmware/README.md, « Deux versions »).
+# Le code doit être celui de register_code dans server/config.php.
+CONFIG_TELEINK_DEFAULT_SERVER="https://monsite.pages-perso.free.fr/teleink"
+CONFIG_TELEINK_REGISTER_CODE="CHANGEZ-MOI-20-CARACTERES"

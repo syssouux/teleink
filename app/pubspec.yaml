@@ -1,0 +1,48 @@
+name: teleink
+description: "TeleInk — envoyez vos photos sur un cadre e-paper couleur."
+publish_to: 'none'
+version: 1.3.0+7
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  # Réseau et stockage local
+  http: ^1.2.2
+  shared_preferences: ^2.3.0
+  # Photos : sélection, conversion HEIC/JPEG avec rotation EXIF
+  image_picker: ^1.1.2
+  flutter_image_compress: ^2.4.0
+  # Réception d'un partage depuis la galerie (Android + extension iOS)
+  receive_sharing_intent: ^1.9.0
+  # Partage du code d'un cadre (SMS, mail…)
+  share_plus: ">=11.0.0 <14.0.0"
+  # Liens teleink://join?... et teleink://setup?...
+  app_links: ">=6.4.0 <8.0.0"
+  # Appairage Bluetooth du cadre (licence BSD-3)
+  universal_ble: ^3.0.0
+  # Position du téléphone pour la météo du cadre (licence MIT)
+  geolocator: ^14.0.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  # Génère les icônes Android/iOS : dart run flutter_launcher_icons
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/icon.png
+  remove_alpha_ios: true
+  adaptive_icon_background: "#F6F2EA"
+  adaptive_icon_foreground: assets/icon_foreground.png
+
+flutter:
+  uses-material-design: true

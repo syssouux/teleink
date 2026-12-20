@@ -1,0 +1,3 @@
+# Fichier d'installation Android déposé ici (teleink.apk)
+AddType application/vnd.android.package-archive .apk
+Options -Indexes

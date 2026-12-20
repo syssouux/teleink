@@ -1,0 +1,31 @@
+# --- Secrets : jamais dans le dépôt
+firmware/keys/*.pem
+firmware/sdkconfig.famille
+firmware/prebuilt-famille/
+**/key.properties
+*.jks
+*.keystore
+
+# --- Données du serveur (photos, journaux, empreintes)
+server/data/*
+!server/data/.htaccess
+!server/data/index.php
+server/app/*.apk
+server/firmware/*.bin
+server/firmware/manifest.json
+
+# --- Builds
+firmware/build*/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/prebuilt/*.bin
+firmware/managed_components/
+app/build/
+app/.dart_tool/
+app/.flutter-plugins*
+app/android/
+app/ios/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

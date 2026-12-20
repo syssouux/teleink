@@ -1,0 +1,3 @@
+data/screens/
+firmware/*.bin
+firmware/manifest.json

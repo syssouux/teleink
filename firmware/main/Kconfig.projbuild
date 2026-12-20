@@ -1,0 +1,21 @@
+menu "TeleInk"
+
+    config TELEINK_DEFAULT_SERVER
+        string "Adresse du serveur TeleInk gravée dans le cadre"
+        default ""
+        help
+            URL de base du dossier contenant api.php (https : photos et clés
+            circulent chiffrées). Vide (version publique) : c'est l'appli qui la
+            donne pendant la configuration Bluetooth. Remplie (version famille,
+            voir sdkconfig.famille) : l'appli la lit dans le cadre, personne n'a
+            rien à saisir.
+
+    config TELEINK_REGISTER_CODE
+        string "Code d'inscription demandé par le serveur"
+        default ""
+        help
+            Si le serveur a un code d'inscription (register_code dans config.php),
+            seuls les cadres qui le connaissent peuvent s'y inscrire. Vide dans la
+            version publique. À garder privé, comme la clé de signature.
+
+endmenu

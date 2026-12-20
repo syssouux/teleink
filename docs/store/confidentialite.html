@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeleInk — Confidentialité</title>
+<!-- Produit par docs/store/confidentialite.py à partir de app/lib/pages/privacy_page.dart.
+     À héberger n'importe où en HTTPS ; son adresse va dans la fiche Google Play. -->
+<style>
+  :root { --bg: #f6f2ea; --fg: #2b2622; --muted: #6b625a; --accent: #2853a0; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1d1a17; --fg: #efe9e1; --muted: #a89f95; --accent: #8fb0ee; } }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 16px 48px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.15rem; margin: 28px 0 6px; }
+  p { margin: 8px 0; }
+  .muted { color: var(--muted); font-size: .95rem; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>TeleInk — Confidentialité</h1>
+  <p class="muted">Mise à jour : 16 décembre 2026</p>
+  <h2>En bref</h2>
+  <p>TeleInk sert à envoyer des photos sur un cadre photo à encre électronique installé chez un proche.</p>
+  <p>Pas de compte, pas de publicité, pas de statistiques ni de traceurs. Aucune donnée n’est vendue.</p>
+  <p>Les photos vont du téléphone au serveur TeleInk du cadre, puis au cadre. Seules les personnes qui ont ajouté ce cadre dans leur appli les voient.</p>
+  <h2>Qui est responsable</h2>
+  <p>L’appli est publiée par [VOTRE NOM], particulier, qui administre aussi le serveur TeleInk familial. Contact : [VOTRE E-MAIL].</p>
+  <p>Un cadre peut utiliser un autre serveur TeleInk (celui d’un proche, ou le vôtre) : c’est alors la personne qui l’administre qui est responsable des données qui y sont conservées.</p>
+  <h2>Ce que l’appli envoie au serveur du cadre</h2>
+  <p>Les photos que vous choisissez d’envoyer, préparées sur le téléphone (recadrage, adaptation aux six encres du cadre), en deux versions pour le cadre et une petite vignette.</p>
+  <p>Votre prénom, si vous le renseignez, et le petit mot facultatif qui accompagne une photo.</p>
+  <p>Un identifiant aléatoire créé à l’installation de l’appli : il sert à savoir quelles photos sont les vôtres et si vous êtes propriétaire d’un cadre. Le serveur n’en garde qu’une empreinte.</p>
+  <p>Pour le propriétaire d’un cadre : ses réglages (nom du cadre, fuseau horaire, heure de la photo du jour, lieu de la météo et ses coordonnées).</p>
+  <p>Le cadre envoie de son côté son état : batterie, force du signal WiFi, heures de connexion.</p>
+  <p>Si vous signalez une photo : la raison choisie et la précision facultative. L’expéditeur ne sait pas qui l’a signalée.</p>
+  <h2>Ce qui ne passe pas par le serveur</h2>
+  <p>Le nom et le mot de passe du WiFi vont directement du téléphone au cadre, par Bluetooth, pendant la configuration. Ils ne sont jamais envoyés au serveur.</p>
+  <p>Le Bluetooth ne sert qu’à configurer un cadre à proximité.</p>
+  <p>La position du téléphone n’est demandée que si vous choisissez « Position du téléphone » pour la météo : elle est arrondie à environ 1 km, lue une seule fois et jamais suivie.</p>
+  <p>L’appli n’accède qu’aux photos que vous choisissez ou que vous partagez vers elle.</p>
+  <h2>Services tiers</h2>
+  <p>Open-Meteo (open-meteo.com) : quand vous cherchez un lieu pour la météo, le texte tapé lui est envoyé ; le cadre lui demande chaque jour les prévisions pour les coordonnées du lieu choisi. Rien d’autre ne lui est transmis.</p>
+  <p>Le serveur familial est hébergé en France, chez Free (pages perso).</p>
+  <h2>Qui voit vos photos</h2>
+  <p>Les personnes qui ont ajouté le cadre dans leur appli (propriétaire et invités) voient les vignettes, les petits mots et les prénoms des photos de ce cadre.</p>
+  <p>L’administrateur du serveur peut techniquement accéder aux fichiers ; il ne les consulte pas et ne les transmet à personne, sauf une photo signalée, qu’il examine pour décider de la retirer.</p>
+  <h2>Durée de conservation</h2>
+  <p>Une photo reste sur le serveur jusqu’à ce que son expéditeur ou le propriétaire du cadre la retire, ou jusqu’à ce qu’elle sorte du carrousel : les plus anciennes laissent la place aux nouvelles.</p>
+  <p>Remise à zéro du cadre (bouton maintenu 10 secondes) : tout ce qui concerne ce cadre est effacé du serveur.</p>
+  <p>Contre les abus, le serveur garde au plus 24 heures une empreinte non réversible de l’adresse IP, jamais l’adresse elle-même.</p>
+  <p>Les signalements sont gardés pour mémoire (les 500 derniers au plus). Quand le propriétaire bloque un expéditeur, le serveur garde l’empreinte de son appli et son prénom jusqu’au déblocage ou à la remise à zéro du cadre.</p>
+  <h2>Sécurité</h2>
+  <p>Toutes les liaisons sont chiffrées (HTTPS). Les clés sont conservées sous forme d’empreintes. Les mises à jour du cadre sont signées.</p>
+  <h2>Vos droits</h2>
+  <p>Vous pouvez retirer vos photos à tout moment depuis l’appli ; le propriétaire peut retirer toutes celles de son cadre, ou remettre le cadre à zéro.</p>
+  <p>Pour toute autre demande (accès, rectification, effacement, opposition), écrivez à [VOTRE E-MAIL]. Vous pouvez aussi vous adresser à la <a href="https://www.cnil.fr">CNIL</a>.</p>
+  <h2>Enfants</h2>
+  <p>L’appli s’adresse aux adultes. Elle n’est pas destinée aux enfants de moins de 15 ans.</p>
+</main>
+</body>
+</html>
