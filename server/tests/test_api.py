@@ -678,6 +678,94 @@ def run():
     finally:
         write_cfg()
 
+    print("Firmware 1.3.0 : photo demandée, bouton « rafraîchir », message modifié")
+    t5 = next_7h + 3 * 86400 + 9 * 3600
+    new = {"fw": "1.3.0", "fw_code": 130}
+    st, js, _ = upload(app=OWNER, sender="Alice", dest="carousel", now=t5, caption="Avant")
+    c1 = js["image"]
+    st, js, _ = upload(app=OWNER, sender="Alice", dest="carousel", now=t5 + 10)
+    c2 = js["image"]
+    st, js = sync("timer", t5 + 20, "")  # firmware 1.0.0
+    st, js = screen(OWNER)
+    check(js["screen"]["can_show"] is False, "ancien firmware : pas d'affichage à la demande")
+    st, js = req("POST", f"/api.php?a=image_show&screen={SID}&img={c1}", {}, app=OWNER)
+    check(st == 409 and js.get("code") == "fw_too_old", "demande refusée tant que le cadre n'est pas en 1.3.0")
+    st, js = sync("timer", t5 + 30, "", **new)
+    v = js["variant"]
+    car = item_ids(js)
+    st, js = screen(OWNER)
+    sc = js["screen"]
+    num = {i["id"]: i["carousel_number"] for i in sc["images"]}
+    check(sc["can_show"] is True and num[c1] == car.index(c1) + 1 and num[c2] == car.index(c2) + 1,
+          "firmware 1.3.0 : affichage à la demande possible, n° de chaque photo du carrousel")
+    st, js = req("POST", f"/api.php?a=image_show&screen={SID}&img={c1}", {}, app=GUEST)
+    check(st == 403, "un invité ne peut pas faire afficher la photo d'un autre")
+    st, js = req("POST", f"/api.php?a=image_show&screen={SID}&img={c1}", {}, app=OWNER)
+    check(st == 200 and js["screen"]["show_request"]["id"] == c1, "le propriétaire demande une photo du carrousel")
+    st, js, _ = upload(now=t5 + 40, caption="Coucou")
+    q = js["image"]
+    st, js = req("POST", f"/api.php?a=image_show&screen={SID}&img={q}", {}, app=OWNER)
+    check(st == 409 and js.get("code") == "not_in_carousel", "une photo de la pile ne peut pas être demandée")
+    st, js = sync("timer", t5 + 50, f"{c2}:{v}", **new)
+    check(js["show"]["type"] == "pick" and js["show"]["id"] == c1 and js["show"]["crc32"] > 0,
+          "le cadre reçoit la photo demandée à sa synchronisation")
+    st, js = sync("refresh", t5 + 60, f"{c2}:{v}", **new)
+    pick = js["show"]
+    check(pick["type"] == "pick" and pick["key"] == f"{c1}:{v}" and pick["caption"] == "Avant",
+          "bouton « rafraîchir » : la photo demandée passe avant la pile")
+    ack(c1, pick["key"], t5 + 90)
+    st, js = screen(OWNER)
+    check(js["screen"]["show_request"] is None and js["screen"]["current"] == c1,
+          "affichée : la demande est close")
+    st, js = sync("refresh", t5 + 100, f"{c1}:{v}", **new)
+    check(js["show"]["type"] == "image", "« rafraîchir » montre ensuite les photos du jour en attente")
+    seen, last = [], f"{c1}:{v}"
+    while js["show"]["type"] == "image" and len(seen) < 300:
+        seen.append(js["show"]["id"])
+        last = js["show"]["key"]
+        ack(js["show"]["id"], last, t5 + 101 + len(seen))
+        st, js = sync("refresh", t5 + 102 + len(seen), last, **new)
+    check(q in seen, "… dont la nouvelle")
+    check(js["show"]["type"] == "carousel" and js["show"]["advance"] is False,
+          "« rafraîchir » sans nouveauté : le cadre garde sa photo (les flèches font défiler)")
+    st, js = sync("button", t5 + 140, last, **new)
+    check(js["show"]["advance"] is True, "ancien bouton unique : photo suivante, comme avant")
+    req("POST", f"/api.php?a=image_show&screen={SID}&img={c2}", {}, app=OWNER)
+    st, js = req("POST", f"/api.php?a=image_show&screen={SID}&img={c2}", {"cancel": True}, app=OWNER)
+    check(st == 200 and js["screen"]["show_request"] is None, "demande annulée")
+    req("POST", f"/api.php?a=image_show&screen={SID}&img={c2}", {}, app=OWNER)
+    st, js = sync("timer", t5 + 150, f"{c2}:{v}", **new)
+    st, js2 = screen(OWNER)
+    check(js["show"]["type"] != "pick" and js2["screen"]["show_request"] is None,
+          "photo déjà à l'écran (flèches) : la demande est close sans réaffichage")
+    req("POST", f"/api.php?a=image_show&screen={SID}&img={c1}", {}, app=OWNER)
+    req("POST", f"/api.php?a=image_delete&screen={SID}&img={c1}", {}, app=OWNER)
+    st, js = screen(OWNER)
+    check(js["screen"]["show_request"] is None, "photo retirée : la demande disparaît")
+
+    st, js = req("POST", f"/api.php?a=image_caption&screen={SID}&img={c2}",
+                 {"caption": "  Joyeux \n anniversaire 🎂  "}, app=OWNER)
+    img = [i for i in js["screen"]["images"] if i["id"] == c2][0]
+    check(st == 200 and img["caption"] == "Joyeux anniversaire 🎂", "le propriétaire modifie le message d'une photo")
+    st, js = sync("timer", t5 + 200, f"{c2}:{v}", **new)
+    it = [i for i in js["carousel"]["items"] if i[0] == c2][0]
+    check(len(it) == 5 and it[3] == "Joyeux anniversaire 🎂" and it[4] == "Alice",
+          "le cadre reçoit le nouveau message avec le carrousel")
+    st, js = req("POST", f"/api.php?a=image_caption&screen={SID}&img={c2}", {"caption": "x"}, app=GUEST)
+    check(st == 403, "un invité ne modifie pas le message d'une photo qui n'est pas la sienne")
+    st, js = req("POST", f"/api.php?a=image_caption&screen={SID}&img={q}", {"caption": "Bisous"}, app=GUEST)
+    check(st == 200 and [i for i in js["screen"]["images"] if i["id"] == q][0]["caption"] == "Bisous",
+          "l'auteur modifie le message de sa photo")
+    st, js = req("POST", f"/api.php?a=image_caption&screen={SID}&img={q}", {}, app=GUEST)
+    check(st == 400, "message manquant refusé")
+    st, js = req("POST", f"/api.php?a=image_caption&screen={SID}&img={c2}", {"caption": ""}, app=OWNER)
+    st, js = sync("timer", t5 + 300, f"{c2}:{v}", **new)
+    it = [i for i in js["carousel"]["items"] if i[0] == c2][0]
+    check(len(it) == 3, "message effacé : le cadre l'efface aussi")
+    st, js = req("POST", f"/api.php?a=image_caption&screen={SID}&img={c2}", {"caption": "é" * 120}, app=OWNER)
+    img = [i for i in js["screen"]["images"] if i["id"] == c2][0]
+    check(len(img["caption"]) == 80, "message limité à 80 caractères")
+
     print("Remise à zéro par le cadre (bouton 10 s)")
     st, js = req("POST", "/api.php?a=device_reset", {}, {"X-TeleInk-Id": SID, "X-TeleInk-Key": "e" * 32})
     check(st == 403, "remise à zéro refusée sans la clé du cadre")
@@ -690,16 +778,44 @@ def run():
         f.write(b"\xe9" + b"\0" * 100)
     with open(manifest, "w") as f:
         json.dump({"e1004": {"code": 101, "version": "1.0.1", "file": "teleink-test.bin"}}, f)
+    guarded = os.path.join(fwdir, "teleink-test2.bin.php")
+    manifest_php = os.path.join(fwdir, "manifest.php")
     try:
-        st, js = sync("timer", next_7h + 4 * 86400, "")
-        check(js["ota"] and js["ota"]["code"] == 101 and js["ota"]["url"].endswith("/firmware/teleink-test.bin"),
-              "mise à jour proposée au cadre")
+        t_ota = next_7h + 4 * 86400
+        st, js = sync("timer", t_ota, "")
+        url = js["ota"]["url"] if js.get("ota") else ""
+        check(js["ota"] and js["ota"]["code"] == 101 and "a=device_firmware" in url and "/firmware/" not in url,
+              "mise à jour proposée au cadre, par un lien signé (jamais l'adresse du fichier)")
+        path = url[len(BASE):]
+        st, raw = req("GET", path, headers={"X-TeleInk-Test-Now": str(t_ota + 60)}, raw=True)
+        check(st == 200 and raw == b"\xe9" + b"\0" * 100, "le cadre télécharge le firmware avec ce lien")
+        st, _ = req("GET", path.replace("sig=", "sig=0"), headers={"X-TeleInk-Test-Now": str(t_ota + 60)}, raw=True)
+        check(st == 403, "lien modifié refusé")
+        st, _ = req("GET", path, headers={"X-TeleInk-Test-Now": str(t_ota + 7200)}, raw=True)
+        check(st == 403, "lien expiré (1 h) refusé")
+        st, _ = req("GET", path.replace("teleink-test.bin", "manifest.json"),
+                    headers={"X-TeleInk-Test-Now": str(t_ota + 60)}, raw=True)
+        check(st == 403, "un autre fichier avec la même signature est refusé")
+        # Variante sans .htaccess : binaire précédé de la ligne de garde, manifeste en PHP
+        with open(guarded, "wb") as f:
+            f.write(b"<?php http_response_code(404); exit; ?>\n" + b"\xe9FAMILLE")
+        with open(manifest_php, "w") as f:
+            f.write("<?php return ['e1004' => ['code' => 102, 'version' => '1.0.2', 'file' => 'teleink-test2.bin.php']];\n")
+        st, js = sync("timer", t_ota + 100, "")
+        check(js["ota"] and js["ota"]["code"] == 102, "manifest.php prioritaire sur manifest.json")
+        st, raw = req("GET", js["ota"]["url"][len(BASE):], headers={"X-TeleInk-Test-Now": str(t_ota + 160)}, raw=True)
+        check(st == 200 and raw == b"\xe9FAMILLE", "binaire « .bin.php » servi sans sa ligne de garde")
+        st, raw = req("GET", "/firmware/teleink-test2.bin.php", raw=True)
+        check(b"FAMILLE" not in (raw or b""), "accès direct au binaire protégé : rien ne fuit")
+        st, raw = req("GET", "/firmware/manifest.php", raw=True)
+        check(b"teleink-test2" not in (raw or b""), "accès direct au manifeste PHP : rien ne fuit")
         update({"ota": False})
-        st, js = sync("timer", next_7h + 4 * 86400 + 100, "")
+        st, js = sync("timer", t_ota + 200, "")
         check(js["ota"] is None, "mise à jour désactivée par le propriétaire")
     finally:
-        os.remove(manifest)
-        os.remove(fwfile)
+        for fpath in (manifest, fwfile, guarded, manifest_php):
+            if os.path.exists(fpath):
+                os.remove(fpath)
 
     st, js = req("POST", "/api.php?a=device_reset", {}, dev_headers())
     check(st == 200 and js.get("ok"), "remise à zéro acceptée avec la clé du cadre")

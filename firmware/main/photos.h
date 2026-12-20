@@ -58,6 +58,9 @@ const tk_photo_t *photos_find(const char *id, char variant);
 // Ajoute ou remplace une photo (meta->zsize octets de z), index mis à jour.
 esp_err_t photos_put(const tk_photo_t *meta, const uint8_t *z);
 void photos_set_order(const char *id, char variant, uint32_t order);
+// Met à jour le message et le prénom d'une photo (légende modifiée dans l'appli).
+// Retourne true si quelque chose a changé.
+bool photos_set_text(const char *id, char variant, const char *caption, const char *sender);
 // Ne garde que les photos listées (dans la version donnée) et la photo épinglée.
 int photos_retain(const char (*ids)[13], int n, char variant, const char *pin_id, char pin_variant);
 // Lit une photo compressée (vérifie le CRC). zbuf doit faire au moins p->zsize octets.

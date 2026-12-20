@@ -187,9 +187,13 @@ class FrameImage {
     this.reports = 0,
     this.reportedByMe = false,
     this.canBlock = false,
+    this.carouselNumber,
   });
 
   final String id;
+
+  /// N° dans le carrousel (1 = la plus ancienne), null hors carrousel.
+  final int? carouselNumber;
   final int createdAt;
   final String sender;
 
@@ -233,6 +237,7 @@ class FrameImage {
         reports: _int(j['reports']),
         reportedByMe: _bool(j['reported_by_me']),
         canBlock: _bool(j['can_block']),
+        carouselNumber: _intOrNull(j['carousel_number']),
       );
 }
 
@@ -325,7 +330,15 @@ class FrameInfo {
     required this.status,
     required this.history,
     this.blocked = const [],
+    this.canShow = false,
+    this.showRequest,
   });
+
+  /// Le cadre sait afficher une photo demandée (firmware 1.3.0 et plus).
+  final bool canShow;
+
+  /// Photo demandée (« Afficher sur le cadre ») pas encore affichée.
+  final String? showRequest;
 
   final String id;
   final String server;
@@ -378,6 +391,9 @@ class FrameInfo {
   /// Peut retirer cette photo : le propriétaire, ou la personne qui l'a envoyée.
   bool canDelete(FrameImage img) => isOwner || img.mine;
 
+  /// Peut modifier le message de la photo, ou la faire afficher : mêmes droits.
+  bool canEdit(FrameImage img) => isOwner || img.mine;
+
   /// Dimensions vues par la personne qui regarde le cadre (selon l'orientation).
   int get viewWidth => settings.landscape ? height : width;
   int get viewHeight => settings.landscape ? width : height;
@@ -415,6 +431,8 @@ class FrameInfo {
           .whereType<Map>()
           .map((e) => BlockedSender.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
+      canShow: _bool(j['can_show']),
+      showRequest: (j['show_request'] as Map?)?['id'] is String ? (j['show_request'] as Map)['id'] as String : null,
     );
   }
 }

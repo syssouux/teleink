@@ -12,7 +12,9 @@ server/data/*
 !server/data/index.php
 server/app/*.apk
 server/firmware/*.bin
+server/firmware/*.bin.php
 server/firmware/manifest.json
+server/firmware/manifest.php
 
 # --- Builds
 firmware/build*/

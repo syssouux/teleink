@@ -83,6 +83,10 @@ donne à chaque cadre la version de son orientation.
   faire passer pour lui.
 - `data/` est protégé par `.htaccess` et par une ligne `<?php exit ?>` en tête
   de chaque fichier JSON (inexploitable même si `.htaccess` est ignoré).
+- `firmware/` aussi : le cadre télécharge ses mises à jour par un lien
+  `api.php` signé pour lui et valable une heure, jamais par l'adresse du
+  fichier (la version famille contient le code d'inscription). Voir
+  `firmware/README.txt`.
 - Supprimer un cadre : effacer son dossier `data/screens/<CODE>/` (ou bouton
   du cadre maintenu 10 s).
 - **Serveur familial fermé** : avec `register_code` rempli dans `config.php`,
@@ -121,8 +125,11 @@ donne à chaque cadre la version de son orientation.
    6 h … chaque semaine, chaque jour par défaut), dans l'ordre ou au hasard,
    sans WiFi. Le serveur ne fait que lui transmettre la liste à jour à chaque
    rendez-vous (format compact, messages compris).
-4. Bouton du cadre : photo suivante immédiatement (photo du jour en attente,
-   sinon carrousel).
+4. Boutons du cadre (firmware 1.3) : ← / → font défiler le carrousel sans
+   WiFi ; « rafraîchir » synchronise tout de suite (photo demandée dans
+   l'appli avec « Afficher sur le cadre », sinon photo du jour en attente).
+   Avec les firmwares 1.0 à 1.2, l'unique usage des boutons reste « photo
+   suivante » (raison `button`).
 5. Aucune photo : écran d'accueil (illustration + nom du cadre).
 6. Bandeau du bas (réglages du propriétaire) : message des photos (80
    caractères au plus), date, météo d'un lieu (latitude / longitude ; c'est le

@@ -3,8 +3,11 @@
 // Cycle de vie :
 //   - Premier démarrage, ou bouton maintenu 5 s : configuration Bluetooth
 //     (l'appli envoie le WiFi ; le téléphone devient propriétaire du cadre).
-//   - Une synchronisation WiFi par jour à l'heure choisie (ou sur appui d'un
-//     bouton) : réglages, photo du jour (la « pile »), mise à jour du carrousel
+//   - Boutons du devant : ← / → photo précédente / suivante du carrousel, sans
+//     WiFi ; « rafraîchir » : synchronisation tout de suite.
+//   - Une synchronisation WiFi par jour à l'heure choisie (ou sur appui du
+//     bouton « rafraîchir ») : réglages, photo du jour (la « pile »), photo
+//     demandée dans l'appli (« Afficher sur le cadre »), mise à jour du carrousel
 //     gardé en mémoire (flash interne, ou carte microSD si elle est insérée),
 //     prévisions météo, puis sommeil profond.
 //   - Entre deux synchronisations, le cadre fait tourner lui-même le carrousel
@@ -57,6 +60,7 @@ static const char *TAG = "teleink";
 #define DOWNLOAD_BUDGET_PLUGGED_US (900LL * 1000000)  // sur secteur : on peut prendre son temps
 #define WX_MAX_AGE_S (3 * 3600)                       // prévisions rafraîchies au plus toutes les 3 h
 #define ZBUF_SIZE PH_ZMAX
+#define HIST_N 24                                     // photos gardées dans l'historique
 
 // État conservé pendant le sommeil profond (perdu si la batterie est débranchée)
 typedef struct {
@@ -65,9 +69,14 @@ typedef struct {
     int64_t next_daily;  // prochaine synchronisation quotidienne (epoch UTC), 0 = inconnue
     int64_t retry_at;    // nouvel essai après un échec (epoch UTC), 0 = aucun
     int32_t fails;       // synchronisations ratées consécutives (WiFi ou serveur)
+    // Photos affichées récemment (mode « au hasard » : le bouton ← revient
+    // vraiment à la photo d'avant, → repart vers les suivantes déjà vues)
+    int8_t hist_len;
+    int8_t hist_pos;     // position de la photo à l'écran dans hist
+    char hist[HIST_N][13];
 } rtc_state_t;
 
-#define RTC_MAGIC 0x544B5255u
+#define RTC_MAGIC 0x544B5256u
 RTC_DATA_ATTR static rtc_state_t s_rtc;
 
 static tk_settings_t S;
@@ -76,6 +85,7 @@ static uint8_t *s_fb;
 static uint8_t *s_zbuf;
 static sync_resp_t s_resp;  // hors de la pile (la liste du carrousel est en PSRAM)
 static bool s_photos_ready;
+static int s_hist_target = -1;  // affichage en cours = retour dans l'historique (position visée)
 
 __attribute__((noreturn)) static void deep_sleep(int64_t seconds);
 
@@ -236,6 +246,23 @@ static int64_t clock_now(void)
     return board_rtc_get(&now) ? now : 0;
 }
 
+// Note la photo affichée dans l'historique (après un retour en arrière, la
+// suite de l'historique est remplacée, comme dans un navigateur).
+static void hist_push(const char *id)
+{
+    if (s_rtc.hist_len > 0 && strcmp(s_rtc.hist[s_rtc.hist_pos], id) == 0) {
+        return;
+    }
+    int len = s_rtc.hist_len > 0 ? s_rtc.hist_pos + 1 : 0;
+    if (len >= HIST_N) {
+        memmove(s_rtc.hist[0], s_rtc.hist[1], (size_t)(HIST_N - 1) * sizeof(s_rtc.hist[0]));
+        len = HIST_N - 1;
+    }
+    copy_cstr(s_rtc.hist[len], sizeof(s_rtc.hist[len]), id);
+    s_rtc.hist_len = (int8_t)(len + 1);
+    s_rtc.hist_pos = (int8_t)len;
+}
+
 // Empreinte du bandeau qu'aurait cette photo maintenant (0 = pas de bandeau)
 static uint32_t band_for(const tk_photo_t *p, ui_band_t *b, int64_t now)
 {
@@ -252,6 +279,8 @@ static bool show_photo(const tk_photo_t *src, uint32_t flags)
     tk_photo_t p = *src;  // copie : l'index peut changer pendant la lecture
     uint8_t *z = zbuffer();
     uint8_t *fb = framebuffer();
+    int hist_target = s_hist_target;
+    s_hist_target = -1;
     if (!photos_read(&p, z) || !tk_inflate(z, p.zsize, fb, EPD_BUF_SIZE)) {
         ESP_LOGW(TAG, "photo %s illisible", p.id);
         return false;
@@ -276,6 +305,11 @@ static bool show_photo(const tk_photo_t *src, uint32_t flags)
     S.shown_rot = S.rotation;
     S.shown_band = bh;
     store_save(&S);
+    if (hist_target >= 0 && hist_target < s_rtc.hist_len) {
+        s_rtc.hist_pos = (int8_t)hist_target;
+    } else {
+        hist_push(p.id);
+    }
     return true;
 }
 
@@ -299,8 +333,10 @@ static void show_welcome(uint32_t flags, const char *key)
     store_save(&S);
 }
 
-// Photo suivante du carrousel (dans l'ordre du serveur, ou au hasard)
-static const tk_photo_t *car_pick_next(void)
+// Photo suivante (dir = +1) ou précédente (dir = -1) du carrousel, dans l'ordre
+// du serveur ou au hasard (en mode hasard, on se déplace d'abord dans
+// l'historique des photos déjà vues).
+static const tk_photo_t *car_pick(int dir)
 {
     char v = variant_for(S.rotation);
     int n = count_variant(v);
@@ -321,18 +357,31 @@ static const tk_photo_t *car_pick_next(void)
         return nth_variant(v, 0);
     }
     if (S.car_random) {
+        bool in_hist = s_rtc.hist_len > 0 && has && strcmp(s_rtc.hist[s_rtc.hist_pos], cur) == 0;
+        if (in_hist) {
+            for (int k = s_rtc.hist_pos + dir; k >= 0 && k < s_rtc.hist_len; k += dir) {
+                const tk_photo_t *h = photos_find(s_rtc.hist[k], v);
+                if (h && strcmp(h->id, cur) != 0) {
+                    s_hist_target = k;
+                    return h;
+                }
+            }
+        }
         int r;
         do {
             r = (int)(esp_random() % (uint32_t)n);
         } while (r == pos);
         return nth_variant(v, r);
     }
-    return nth_variant(v, (pos + 1) % n);
+    if (pos < 0) {
+        return nth_variant(v, dir > 0 ? 0 : n - 1);
+    }
+    return nth_variant(v, (pos + dir + n) % n);
 }
 
-static bool car_step(uint32_t flags, int64_t now)
+static bool car_step(uint32_t flags, int64_t now, int dir)
 {
-    const tk_photo_t *p = car_pick_next();
+    const tk_photo_t *p = car_pick(dir);
     if (!p) {
         return false;
     }
@@ -390,7 +439,7 @@ static void redraw_current(uint32_t flags)
     }
     int64_t now = 0;
     board_rtc_get(&now);
-    if (!car_step(flags, now)) {
+    if (!car_step(flags, now, 1)) {
         show_welcome(flags, NULL);
     }
 }
@@ -430,7 +479,7 @@ __attribute__((noreturn)) static void offline(bool by_button, const power_status
     int64_t now = 0;
     bool have = board_rtc_get(&now);
     uint32_t flags = ui_overlay_flags(p, S.battery_icon, s_rtc.fails);
-    bool stepped = have && (by_button || car_due(now)) && car_step(flags, now);
+    bool stepped = have && car_due(now) && car_step(flags, now, 1);
     if (!stepped && (flags != S.shown_flags || strcmp(S.shown_key, "setup") == 0 || (have && band_changed(now)))) {
         redraw_current(flags);
     }
@@ -495,6 +544,7 @@ static void car_sync(const sync_resp_t *r, const char *pin_id, char pin_v, bool 
         const tk_photo_t *have = photos_find(it->id, r->variant);
         if (have && have->crc == it->crc) {
             photos_set_order(it->id, r->variant, (uint32_t)i);
+            photos_set_text(it->id, r->variant, it->caption, it->sender);  // légende modifiée ?
             continue;
         }
         if (esp_timer_get_time() - t0 > budget) {
@@ -544,9 +594,37 @@ static void weather_refresh(int64_t now, bool daily)
     }
 }
 
+// Photo de la pile ou photo demandée dans l'appli : prise en mémoire si besoin
+// (téléchargée), légende à jour. NULL si le téléchargement a échoué.
+static const tk_photo_t *fetch_shown(const sync_resp_t *r, uint32_t order)
+{
+    const tk_photo_t *ph = photos_find(r->show_id, r->variant);
+    if (ph && ph->crc == r->show_crc) {
+        photos_set_text(r->show_id, r->variant, r->show_caption, r->show_sender);
+        return photos_find(r->show_id, r->variant);
+    }
+    ESP_LOGI(TAG, "téléchargement de la photo %s", r->show_id);
+    uint8_t *z = zbuffer();
+    tk_photo_t meta = {0};
+    copy_cstr(meta.id, sizeof(meta.id), r->show_id);
+    meta.variant = r->variant;
+    meta.order = order;
+    meta.crc = r->show_crc;
+    meta.zsize = (uint32_t)r->show_zsize;
+    copy_cstr(meta.caption, sizeof(meta.caption), r->show_caption);
+    copy_cstr(meta.sender, sizeof(meta.sender), r->show_sender);
+    if (r->show_zsize <= 0 || r->show_zsize > ZBUF_SIZE ||
+        api_download(&S, r->show_id, r->variant, z, r->show_zsize, r->show_crc) != API_OK ||
+        photos_put(&meta, z) != ESP_OK) {
+        return NULL;
+    }
+    return photos_find(r->show_id, r->variant);
+}
+
+// reason : "boot", "timer" ou "refresh" (bouton « rafraîchir »)
 __attribute__((noreturn)) static void run_cycle(const char *reason)
 {
-    bool by_button = strcmp(reason, "button") == 0;
+    bool by_button = strcmp(reason, "refresh") == 0;
     power_status_t p;
     board_read_power(&p);
 
@@ -621,28 +699,15 @@ __attribute__((noreturn)) static void run_cycle(const char *reason)
     // Prévisions météo du jour (bandeau)
     weather_refresh(r->now, !by_button);
 
-    // 1. Photo du jour (pile) : téléchargée, gardée en mémoire puis confirmée
+    // 1. Photo du jour (pile) ou photo demandée dans l'appli : téléchargée si
+    //    besoin, gardée en mémoire puis confirmée
     const tk_photo_t *fresh = NULL;
-    if (strcmp(r->show_type, "image") == 0) {
-        fresh = photos_find(r->show_id, r->variant);
-        if (!fresh || fresh->crc != r->show_crc) {
-            ESP_LOGI(TAG, "téléchargement de la photo du jour %s", r->show_id);
-            uint8_t *z = zbuffer();
-            tk_photo_t meta = {0};
-            copy_cstr(meta.id, sizeof(meta.id), r->show_id);
-            meta.variant = r->variant;
-            meta.order = 0xFFFFFFFFu;
-            meta.crc = r->show_crc;
-            meta.zsize = (uint32_t)r->show_zsize;
-            copy_cstr(meta.caption, sizeof(meta.caption), r->show_caption);
-            copy_cstr(meta.sender, sizeof(meta.sender), r->show_sender);
-            if (r->show_zsize <= 0 || r->show_zsize > ZBUF_SIZE ||
-                api_download(&S, r->show_id, r->variant, z, r->show_zsize, r->show_crc) != API_OK ||
-                photos_put(&meta, z) != ESP_OK) {
-                api_sync_free(r);
-                offline(by_button, &p, "téléchargement");
-            }
-            fresh = photos_find(r->show_id, r->variant);
+    bool picked = strcmp(r->show_type, "pick") == 0;
+    if (strcmp(r->show_type, "image") == 0 || picked) {
+        fresh = fetch_shown(r, 0xFFFFFFFFu);
+        if (!fresh) {
+            api_sync_free(r);
+            offline(by_button, &p, "téléchargement");
         }
         api_ack(&S, r->show_id, r->show_key);
     } else if (strcmp(r->show_type, "welcome") == 0 && strcmp(S.shown_key, r->show_key) != 0) {
@@ -673,9 +738,10 @@ __attribute__((noreturn)) static void run_cycle(const char *reason)
                         band_changed(now);
     if (fresh) {
         if (show_photo(fresh, flags)) {
-            // la photo du jour reste affichée jusqu'à la prochaine synchronisation quotidienne
+            // la photo du jour reste affichée jusqu'à la prochaine synchronisation
+            // quotidienne ; une photo demandée suit le rythme du carrousel
             S.car_last = now;
-            S.car_hold = s_rtc.next_daily - 60;
+            S.car_hold = picked ? 0 : s_rtc.next_daily - 60;
             store_save(&S);
         }
     } else if (strcmp(r->show_type, "welcome") == 0) {
@@ -685,9 +751,8 @@ __attribute__((noreturn)) static void run_cycle(const char *reason)
     } else {
         char id[13], v;
         bool displayable = shown_photo(id, &v) && photos_find(id, variant_for(S.rotation));
-        bool advance = by_button || r->show_advance || !displayable ||
-                       (strcmp(r->show_type, "carousel") == 0 && car_due(now));
-        if (advance && car_step(flags, now)) {
+        bool advance = r->show_advance || !displayable || (strcmp(r->show_type, "carousel") == 0 && car_due(now));
+        if (advance && car_step(flags, now, 1)) {
             ESP_LOGI(TAG, "carrousel : %s", S.shown_key);
         } else if (changed_view) {
             redraw_current(flags);
@@ -696,6 +761,32 @@ __attribute__((noreturn)) static void run_cycle(const char *reason)
         }
     }
     api_sync_free(r);
+    plan_and_sleep(p.plugged);
+}
+
+// ---------------------------------------------------------------------------
+// Boutons ← / → : photo précédente ou suivante, sans WiFi. Retourne seulement
+// s'il n'y a rien à faire défiler (on synchronise alors, comme « rafraîchir »).
+
+static void nav_offline(int dir)
+{
+    power_status_t p;
+    board_read_power(&p);
+    if (!p.plugged && p.mv > 0 && p.mv < 3300) {
+        deep_sleep(0);
+    }
+    storage_open(false, false);
+    if (count_variant(variant_for(S.rotation)) < 2) {
+        return;
+    }
+    int64_t now = clock_now();
+    uint32_t flags = ui_overlay_flags(&p, S.battery_icon, s_rtc.fails);
+    S.car_hold = 0;  // on quitte la photo du jour : le carrousel reprend son rythme
+    if (car_step(flags, now, dir)) {
+        ESP_LOGI(TAG, "bouton %s : %s", dir > 0 ? "→" : "←", S.shown_key);
+    } else {
+        error_beep();
+    }
     plan_and_sleep(p.plugged);
 }
 
@@ -877,9 +968,13 @@ static bool woke_by(int cause)
 
 void app_main(void)
 {
-    board_init_early();
     bool by_timer = woke_by(ESP_SLEEP_WAKEUP_TIMER);
     bool by_button = woke_by(ESP_SLEEP_WAKEUP_EXT1);
+    uint64_t wake_keys = by_button ? esp_sleep_get_ext1_wakeup_status() : 0;  // bouton qui a réveillé
+    board_init_early();
+    if (by_button) {
+        wake_keys |= board_keys_down_mask();
+    }
     if (s_rtc.magic != RTC_MAGIC) {
         memset(&s_rtc, 0, sizeof(s_rtc));
         s_rtc.magic = RTC_MAGIC;
@@ -939,12 +1034,20 @@ void app_main(void)
                 if (flags != S.shown_flags) redraw_current(flags);
                 sleep_until(s_rtc.target, p.plugged);
             }
-            if (!(car_due(now) && car_step(flags, now)) && (flags != S.shown_flags || band_changed(now))) {
+            if (!(car_due(now) && car_step(flags, now, 1)) && (flags != S.shown_flags || band_changed(now))) {
                 redraw_current(flags);
             }
             plan_and_sleep(p.plugged);
         }
     }
 
-    run_cycle(by_button ? "button" : (by_timer ? "timer" : "boot"));
+    // ← / → : on change de photo sans WiFi ; « rafraîchir » : synchronisation
+    if (by_button && !(wake_keys & (1ULL << PIN_KEY_REFRESH))) {
+        if (wake_keys & (1ULL << PIN_KEY_RIGHT)) {
+            nav_offline(1);
+        } else if (wake_keys & (1ULL << PIN_KEY_LEFT)) {
+            nav_offline(-1);
+        }
+    }
+    run_cycle(by_button ? "refresh" : (by_timer ? "timer" : "boot"));
 }

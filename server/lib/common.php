@@ -5,7 +5,7 @@
 if (!defined('TELEINK')) {
     define('TELEINK', 1);
 }
-define('TK_SERVER_VERSION', '1.3.0');
+define('TK_SERVER_VERSION', '1.4.0');
 
 // Rythmes proposés pour le carrousel (minutes) : 6 h, 12 h, 1 j, 2 j, 1 semaine.
 // Chaque changement est un rafraîchissement complet de l'écran : pas moins de 6 h.

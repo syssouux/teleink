@@ -8,7 +8,7 @@ entre deux réveils.
 
 Les binaires prêts à l'emploi (version publique) sont dans la page
 *Releases* du dépôt ; [`prebuilt/README.md`](prebuilt/README.md) explique
-comment les flasher depuis le navigateur (esptool-js).
+comment les flasher (navigateur ou esptool).
 
 ## Deux versions : publique et famille
 
@@ -89,16 +89,25 @@ idf.py -p /dev/ttyACM0 flash monitor     # Windows : -p COM5, macOS : /dev/cu.us
    photo suivante (ou une au hasard) dans sa mémoire, l'affiche et se rendort.
    Une photo du jour reste affichée jusqu'au rendez-vous suivant, puis rejoint
    le carrousel.
-4. **Appui court sur un bouton** : synchronisation immédiate et photo
-   suivante (photo du jour en attente d'abord, sinon carrousel).
+4. **Boutons du devant** (appui court) :
+   - **→ / ←** (GPIO3 / GPIO4) : photo suivante / précédente du carrousel,
+     **sans WiFi**. En mode « au hasard », un historique des 24 dernières
+     photos (mémoire RTC) permet à ← de revenir vraiment en arrière et à →
+     de repartir vers les suivantes déjà vues. Moins de deux photos en
+     mémoire : synchronisation, comme « rafraîchir ».
+   - **Rafraîchir** (GPIO5) : synchronisation immédiate (raison `refresh`) :
+     photo demandée dans l'appli (`pick`), sinon photo du jour en attente,
+     réglages et messages à jour. Rien de nouveau : petit bip, l'écran ne
+     change pas.
+   Un changement de photo à la main relance le délai du carrousel.
 5. **Entre deux rendez-vous** : réveils très courts sans WiFi qui recalent
    l'horloge sur le RTC PCF8563 (la minuterie de l'ESP32 dérive de plusieurs
    minutes par jour) et mettent à jour l'icône de charge.
 6. **WiFi perdu** (ou serveur injoignable) : le cadre garde sa photo, ajoute
    une petite icône « WiFi barré » et continue son carrousel. Nouvel essai
-   1 h plus tard, puis à chaque rendez-vous quotidien ; un appui sur le
-   bouton réessaie tout de suite (bip grave en cas d'échec, et photo suivante
-   du carrousel). Le Bluetooth ne s'ouvre **pas** tout seul : pour donner un
+   1 h plus tard, puis à chaque rendez-vous quotidien ; un appui sur
+   « rafraîchir » réessaie tout de suite (bip grave en cas d'échec) ; les
+   flèches font toujours défiler le carrousel. Le Bluetooth ne s'ouvre **pas** tout seul : pour donner un
    nouveau WiFi, bouton maintenu 5 s puis « Configurer un cadre » dans l'appli.
 7. **Remise à zéro** : bouton maintenu 10 s (double bip à 5 s, on continue)
    → LED allumée, le cadre demande au serveur de l'oublier (`device_reset`,
@@ -260,7 +269,11 @@ observer :
    serveur réglé) → l'adresse apparaît d'elle-même dans les options
    avancées (« Donnée par le cadre »). Version publique sur le serveur
    familial → refus « Serveur privé ».
-8. **Boutons** : un appui réveille le cadre (bip + LED), 5 s → configuration
+8. **Boutons** : → et ← changent de photo sans WiFi (journal : « bouton → »),
+   « rafraîchir » synchronise ; dans l'appli, « Afficher sur le cadre » puis
+   « rafraîchir » → la photo demandée s'affiche, et « Modifier le message »
+   puis « rafraîchir » → le bandeau est redessiné. Un appui réveille le cadre
+   (bip + LED), 5 s → configuration
    (double bip) ; connexion de l'appli → double bip aigu ; 10 s → remise à
    zéro (trois bips), le cadre revient sur « Bonjour ! » et l'appli affiche
    « Cadre remis à zéro ».

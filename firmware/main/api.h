@@ -33,7 +33,8 @@ typedef struct {
     int64_t now;            // heure serveur (UTC)
     int64_t next_daily_s;   // secondes avant la prochaine synchronisation quotidienne
     // Ce que le cadre doit afficher
-    char show_type[12];     // "image" (photo de la pile) | "carousel" | "welcome" | "keep"
+    char show_type[12];     // "image" (photo de la pile) | "pick" (photo du carrousel demandée
+                            // dans l'appli) | "carousel" | "welcome" | "keep"
     char show_id[13];
     char show_key[48];
     uint32_t show_crc;

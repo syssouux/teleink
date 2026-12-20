@@ -107,6 +107,9 @@ function tk_drop_image(array &$screen, string $id): void
     }));
     $screen['queue'] = array_values(array_filter($screen['queue'], $keep));
     $screen['carousel'] = array_values(array_filter($screen['carousel'] ?? [], $keep));
+    if (($screen['state']['show_req']['id'] ?? null) === $id) {
+        $screen['state']['show_req'] = null;
+    }
 }
 
 /**
@@ -182,6 +185,9 @@ function tk_ack(array &$screen, int $now, string $imageId, string $key): array
         }
     }
     $st['shown_key'] = $key;
+    if (($st['show_req']['id'] ?? null) === $imageId) {
+        $st['show_req'] = null;
+    }
     if ($pending && $pending['key'] === $key) {
         if (!empty($pending['due'])) {
             $set = $screen['settings'];
@@ -192,11 +198,33 @@ function tk_ack(array &$screen, int $now, string $imageId, string $key): array
     return $removed;
 }
 
+/** Version du firmware à partir de laquelle le cadre sait afficher une photo demandée. */
+const TK_FW_PICK = 130;
+
+/** Le cadre sait-il afficher une photo demandée dans l'appli (firmware 1.3.0 et plus) ? */
+function tk_can_pick(array $screen): bool
+{
+    return (int)($screen['fw_code'] ?? 0) >= TK_FW_PICK;
+}
+
+/** Demande d'affichage en cours, si sa photo est toujours au carrousel. */
+function tk_show_req(array $screen): ?array
+{
+    $req = $screen['state']['show_req'] ?? null;
+    if (!is_array($req) || !in_array($req['id'] ?? '', tk_carousel_ids($screen), true)) {
+        return null;
+    }
+    return $req;
+}
+
 /** Ce que le cadre affiche d'après sa propre déclaration (photo du carrousel changée hors ligne). */
 function tk_note_shown(array &$screen, int $now, string $shownKey): void
 {
     $st = &$screen['state'];
     $id = tk_key_image($shownKey);
+    if ($id !== null && ($st['show_req']['id'] ?? null) === $id) {
+        $st['show_req'] = null;  // accusé perdu : la photo demandée est bien à l'écran
+    }
     if ($id !== null && tk_find_image($screen, $id) && $st['current'] !== $id) {
         $st['current'] = $id;
         $st['last_change_at'] = $now;
@@ -233,12 +261,30 @@ function tk_sync(array &$screen, int $now, string $reason, string $shownKey): ar
     $carousel = tk_carousel_ids($screen);
     $current = $st['current'];
     $curIsImage = $current !== null && $current !== 'welcome' && tk_find_image($screen, $current) !== null;
-    $button = $reason === 'button';
+    // « button » : ancien firmware (un seul usage des boutons : photo suivante) ;
+    // « refresh » : bouton « rafraîchir » (firmware 1.3.0), les flèches changent
+    // de photo sans WiFi.
+    $button = $reason === 'button' || $reason === 'refresh';
+    $req = tk_can_pick($screen) ? tk_show_req($screen) : null;
     $due = !$button && ($st['next_daily_at'] == 0 || $now >= $st['next_daily_at'] - TK_DUE_TOLERANCE);
     $nextSlot = tk_next_slot($now + 60, $set['refresh_time'], $set['timezone']);
 
     if (!$screen['images']) {
         $show = ['type' => 'welcome', 'key' => tk_welcome_key($screen)];
+    } elseif ($req && !($queue && $due)) {
+        // Photo demandée dans l'appli (la photo du jour garde la priorité à son heure)
+        $id = $req['id'];
+        $img = tk_find_image($screen, $id);
+        $show = [
+            'type' => 'pick',
+            'id' => $id,
+            'key' => tk_image_key($id, $v),
+            'url' => tk_device_image_url($id, $v),
+            'zsize' => (int)$img['size_' . $v],
+            'crc32' => (int)$img['crc_' . $v],
+            'caption' => (string)($img['caption'] ?? ''),
+            'sender' => (string)($img['sender'] ?? ''),
+        ];
     } elseif ($queue && ($due || $button || !$curIsImage)) {
         $id = $queue[0];
         $img = tk_find_image($screen, $id);
@@ -255,7 +301,7 @@ function tk_sync(array &$screen, int $now, string $reason, string $shownKey): ar
     } elseif ($carousel) {
         // Le cadre choisit lui-même la photo dans sa mémoire ; il doit changer
         // tout de suite si on appuie sur le bouton ou si la photo affichée a disparu.
-        $show = ['type' => 'carousel', 'advance' => $button || !in_array($current, $carousel, true)];
+        $show = ['type' => 'carousel', 'advance' => $reason === 'button' || !in_array($current, $carousel, true)];
     } else {
         $show = ['type' => 'keep'];
     }
@@ -383,6 +429,8 @@ function tk_public_screen(array $screen, ?string $appHash = null): array
             'queue_position' => $pos === false ? null : $pos,
             'show_at' => $schedule[$img['id']] ?? null,
             'in_carousel' => in_array($img['id'], $carousel, true),
+            // n° dans le carrousel (1 = la plus ancienne, ordre du mode « dans l'ordre »)
+            'carousel_number' => ($n = array_search($img['id'], $carousel, true)) === false ? null : $n + 1,
             'caption' => (string)($img['caption'] ?? ''),
             'thumb_url' => $base . '/api.php?a=thumb&screen=' . $screen['id'] . '&img=' . $img['id']
                 . '&v=' . $img['crc_p'],
@@ -406,6 +454,8 @@ function tk_public_screen(array $screen, ?string $appHash = null): array
         'palette' => tk_config()['palette'],
         'join_url' => tk_join_url($screen['id']),
         'current' => $st['current'],
+        'can_show' => tk_can_pick($screen),
+        'show_request' => ($req = tk_show_req($screen)) ? ['id' => $req['id'], 't' => (int)$req['t']] : null,
         'queue' => $queue,
         'carousel' => $carousel,
         'images' => $images,

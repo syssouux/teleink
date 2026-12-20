@@ -161,6 +161,15 @@ class TeleInkApi {
           await _post(_uri(server, 'image_report', {'screen': id, 'img': imageId}), {'reason': reason, 'note': note}));
 
   /// Propriétaire : bloque l'expéditeur d'une photo (ses photos sont retirées).
+  /// « Afficher sur le cadre » (cancel : annule la demande).
+  static Future<FrameInfo> showImage(String server, String id, String imageId, {bool cancel = false}) async =>
+      _frame(server,
+          await _post(_uri(server, 'image_show', {'screen': id, 'img': imageId}), cancel ? const {'cancel': true} : const {}));
+
+  /// Nouveau message d'une photo déjà envoyée ('' : sans message).
+  static Future<FrameInfo> setCaption(String server, String id, String imageId, String caption) async =>
+      _frame(server, await _post(_uri(server, 'image_caption', {'screen': id, 'img': imageId}), {'caption': caption}));
+
   static Future<FrameInfo> blockSender(String server, String id, String imageId) async =>
       _frame(server, await _post(_uri(server, 'sender_block', {'screen': id, 'img': imageId}), const {}));
 

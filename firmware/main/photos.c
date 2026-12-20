@@ -503,6 +503,26 @@ void photos_set_order(const char *id, char variant, uint32_t order)
     }
 }
 
+bool photos_set_text(const char *id, char variant, const char *caption, const char *sender)
+{
+    if (!s_act) return false;
+    int i = st_index(s_act, id, variant);
+    if (i < 0) return false;
+    tk_photo_t *e = &s_act->e[i];
+    if (strncmp(e->caption, caption, sizeof(e->caption) - 1) == 0 &&
+        strncmp(e->sender, sender, sizeof(e->sender) - 1) == 0) {
+        return false;
+    }
+    size_t lc = strnlen(caption, sizeof(e->caption) - 1);
+    memcpy(e->caption, caption, lc);
+    e->caption[lc] = 0;
+    size_t ls = strnlen(sender, sizeof(e->sender) - 1);
+    memcpy(e->sender, sender, ls);
+    e->sender[ls] = 0;
+    s_act->dirty = true;
+    return true;
+}
+
 int photos_retain(const char (*ids)[13], int n, char variant, const char *pin_id, char pin_variant)
 {
     if (!ensure_active()) return 0;

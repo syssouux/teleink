@@ -87,6 +87,84 @@ class _FramePageState extends State<FramePage> {
     }
   }
 
+  /// « Afficher sur le cadre » : à la prochaine synchronisation du cadre.
+  Future<void> _showOnFrame(FrameInfo f, FrameImage img, {bool cancel = false}) async {
+    final ref = _ref;
+    if (ref == null) return;
+    setState(() => _busy = true);
+    try {
+      app.storeInfo(await TeleInkApi.showImage(ref.server, f.id, img.id, cancel: cancel));
+      if (!mounted) return;
+      if (cancel) {
+        showMessage(context, 'Demande annulée');
+      } else {
+        await showDialog<void>(
+          context: context,
+          builder: (d) => AlertDialog(
+            icon: const Icon(Icons.cast_rounded, size: 40),
+            title: const Text('Photo demandée'),
+            content: const Text(
+              'Le cadre l’affichera à sa prochaine synchronisation, puis le carrousel reprendra à partir d’elle.\n\n'
+              'Pour la voir tout de suite : appuyez sur le bouton « rafraîchir » du cadre.',
+            ),
+            actions: [FilledButton(onPressed: () => Navigator.of(d).pop(), child: const Text('OK'))],
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Nouveau message pour une photo déjà envoyée (vide : sans message).
+  Future<void> _editCaption(FrameInfo f, FrameImage img) async {
+    final ref = _ref;
+    if (ref == null) return;
+    final ctl = TextEditingController(text: img.caption);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Message de la photo'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(
+            controller: ctl,
+            autofocus: true,
+            maxLength: 80,
+            textCapitalization: TextCapitalization.sentences,
+            inputFormatters: [captionChars, const Utf8Limit(180)],
+            decoration: const InputDecoration(
+              hintText: 'Un petit mot avec la photo 🙂',
+              prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
+            ),
+            onSubmitted: (v) => Navigator.of(d).pop(v),
+          ),
+          Text('Affiché dans le bandeau du cadre (si l’option est activée). Laissez vide pour l’effacer.',
+              style: Theme.of(d).textTheme.bodySmall),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.of(d).pop(ctl.text), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    // (libéré après l'animation de fermeture du dialogue, qui l'utilise encore)
+    Future<void>.delayed(const Duration(seconds: 1), ctl.dispose);
+    if (text == null || text.trim() == img.caption || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      app.storeInfo(await TeleInkApi.setCaption(ref.server, f.id, img.id, text.trim()));
+      if (mounted) {
+        showMessage(context, 'Message enregistré : le cadre le reprend à sa prochaine synchronisation');
+      }
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   static const _reasons = [
     ('inappropriate', 'Contenu choquant ou inapproprié'),
     ('privacy', 'Atteinte à la vie privée'),
@@ -135,7 +213,7 @@ class _FramePageState extends State<FramePage> {
       ),
     );
     final text = note.text.trim();
-    note.dispose();
+    Future<void>.delayed(const Duration(seconds: 1), note.dispose);
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
@@ -191,9 +269,14 @@ class _FramePageState extends State<FramePage> {
                 ? 'En attente (n°${(img.queuePosition ?? 0) + 1})'
                 : 'Photo du jour ${whenFr(img.showAt!)}')
             : img.inCarousel
-                ? (img.shownCount > 0 ? 'Dans le carrousel · affichée ${img.shownCount} fois' : 'Dans le carrousel')
+                ? [
+                    'Carrousel${img.carouselNumber == null ? '' : ', n°${img.carouselNumber}'}',
+                    if (img.shownCount > 0) 'affichée ${img.shownCount} fois',
+                  ].join(' · ')
                 : 'Déjà affichée';
     final canDelete = f.canDelete(img);
+    final requested = f.showRequest == img.id;
+    final canShow = f.canShow && f.canEdit(img) && img.inCarousel && !isCurrent;
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -221,6 +304,44 @@ class _FramePageState extends State<FramePage> {
                     style: Theme.of(sheet).textTheme.titleMedium?.copyWith(fontStyle: FontStyle.italic)),
               ),
             Text(where, style: Theme.of(sheet).textTheme.bodySmall),
+            if (requested && !isCurrent)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Affichage demandé : un appui sur le bouton « rafraîchir » du cadre l’affiche tout de suite.',
+                    style: Theme.of(sheet).textTheme.bodySmall?.copyWith(color: TkColors.blue)),
+              ),
+            if (canShow || f.canEdit(img)) ...[
+              const SizedBox(height: 14),
+              Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+                if (canShow)
+                  requested
+                      ? OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(sheet).pop();
+                            _showOnFrame(f, img, cancel: true);
+                          },
+                          icon: const Icon(Icons.cancel_schedule_send_rounded),
+                          label: const Text('Annuler la demande'),
+                        )
+                      : FilledButton.icon(
+                          onPressed: () {
+                            Navigator.of(sheet).pop();
+                            _showOnFrame(f, img);
+                          },
+                          icon: const Icon(Icons.cast_rounded),
+                          label: const Text('Afficher sur le cadre'),
+                        ),
+                if (f.canEdit(img))
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(sheet).pop();
+                      _editCaption(f, img);
+                    },
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: Text(img.caption.isEmpty ? 'Ajouter un message' : 'Modifier le message'),
+                  ),
+              ]),
+            ],
             if (f.isOwner && img.reports > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -549,6 +670,7 @@ class _FramePageState extends State<FramePage> {
           f.settings.carousel
               ? 'Le cadre garde ces photos et en change $_everyText${f.settings.carouselOrder == 'random' ? ', au hasard' : ''}. '
                   'Les photos du jour les rejoignent après leur passage.'
+                  '${f.canShow ? ' Les flèches du cadre les font défiler ; touchez une photo pour l’afficher tout de suite.' : ''}'
               : 'Carrousel désactivé : la dernière photo reste affichée.${f.isOwner ? ' Activez-le dans les réglages.' : ''}',
           style: t.bodySmall,
         ),
@@ -598,15 +720,28 @@ class _FramePageState extends State<FramePage> {
                           child: const Icon(Icons.flag_rounded, size: 14, color: Colors.white),
                         ),
                       ),
-                    if (isCurrent)
+                    if (isCurrent || img.id == f.showRequest)
                       Positioned(
                         left: 6,
                         top: 6,
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(color: TkColors.blue, borderRadius: BorderRadius.circular(10)),
-                          child: const Text('À l’écran',
-                              style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                          decoration: BoxDecoration(
+                              color: isCurrent ? TkColors.blue : TkColors.ink, borderRadius: BorderRadius.circular(10)),
+                          child: Text(isCurrent ? 'À l’écran' : 'Demandée',
+                              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    if (img.carouselNumber != null)
+                      Positioned(
+                        left: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(8)),
+                          child: Text('n°${img.carouselNumber}',
+                              style: const TextStyle(color: TkColors.ink, fontSize: 11, fontWeight: FontWeight.w700)),
                         ),
                       ),
                     if (img.caption.isNotEmpty)
@@ -656,6 +791,8 @@ class _FramePageState extends State<FramePage> {
     switch (r) {
       case 'button':
         return Icons.touch_app_rounded;
+      case 'refresh':
+        return Icons.refresh_rounded;
       case 'boot':
         return Icons.power_settings_new_rounded;
       case 'setup':
@@ -669,6 +806,8 @@ class _FramePageState extends State<FramePage> {
     switch (r) {
       case 'button':
         return 'Bouton';
+      case 'refresh':
+        return 'Bouton « rafraîchir »';
       case 'boot':
         return 'Démarrage';
       case 'setup':

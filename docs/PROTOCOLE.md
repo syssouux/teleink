@@ -50,9 +50,10 @@ Réponses JSON `{"ok": true, …}` ou `{"ok": false, "error": "message", "code":
 | Action | Corps | Réponse |
 |---|---|---|
 | `device_register` | `id, key, model, w, h, fw, fw_code, owner, code` | `ok, id, join_url` ; 409 si le code existe avec une autre clé ; 403 `register_closed` si le serveur a un code d'inscription (`register_code`) et que ce nouveau cadre ne l'a pas (version publique du firmware) ; 429 `rate_limited` au-delà de 5 nouveaux cadres par jour et par connexion |
-| `device_sync` | `reason` (`boot`/`timer`/`button`), `mv, pct, plugged, charging, rssi, fw, fw_code, shown_key, shown_flags, fails`, `storage {medium: flash\|sd, sd: none\|ok\|unreadable, count, total_mb, used_mb}`, `sd_format_done` | voir ci-dessous |
+| `device_sync` | `reason` (`boot`/`timer`/`refresh` — bouton « rafraîchir », firmware 1.3 — ou `button` — bouton unique des firmwares 1.0 à 1.2), `mv, pct, plugged, charging, rssi, fw, fw_code, shown_key, shown_flags, fails`, `storage {medium: flash\|sd, sd: none\|ok\|unreadable, count, total_mb, used_mb}`, `sd_format_done` | voir ci-dessous |
 | `device_ack` | `image` (id ou `welcome`), `show_key` | `ok` — valide l'affichage (la photo du jour quitte la pile et rejoint le carrousel) |
 | `device_image&img=…&v=p\|l` | — | la variante demandée, compressée |
+| `device_firmware&screen=…&f=…&exp=…&sig=…` | — | le firmware proposé par `device_sync` (lien HMAC du serveur, 1 h) ; 403 si le lien est modifié ou expiré. Le dossier `firmware/` n'est jamais servi directement |
 | `device_reset` | `id, key` | `ok` — remise à zéro (bouton 10 s) : le serveur efface le cadre (photos, vignettes, propriétaires, invités) ; ensuite toute requête sur ce code répond 404 `unknown_screen` (l'appli affiche « Cadre remis à zéro ») |
 
 Réponse de `device_sync` :
@@ -72,7 +73,7 @@ screen: {name, rotation, battery_icon, refresh_time,
          show_date, show_caption, weather: {lat, lon} | null},
 tz: {offset, next, next_offset},                       décalage horaire (s) et prochain changement
 sd_format: <horodatage> | 0,                           formatage de la carte SD demandé
-ota: {code, version, url} | null
+ota: {code, version, url} | null   (url : api.php?a=device_firmware&screen=…&f=…&exp=…&sig=…, signé pour ce cadre, valable 1 h)
 ```
 
 `show.key` = `<photo>:<p|l>` (ou `welcome:…`) : le cadre ne télécharge et
@@ -88,7 +89,11 @@ Il change ensuite de photo tout seul toutes les `every_min` minutes, sans
 WiFi ; il signale la photo affichée via `shown_key` au rendez-vous suivant.
 Une photo du jour reste à l'écran jusqu'au rendez-vous suivant (le carrousel
 reprend ensuite). `advance` demande de passer tout de suite à la suivante
-(bouton, ou photo affichée retirée). Si toute la liste ne tient pas dans sa
+(raison `button` des anciens firmwares, ou photo affichée retirée ; avec
+`refresh`, le cadre garde sa photo : les flèches ← / → font défiler le
+carrousel sans WiFi). Le message (`caption`) d'une photo déjà en mémoire peut
+changer (« Modifier le message ») : le cadre met son index à jour et redessine
+le bandeau si la photo est à l'écran. Si toute la liste ne tient pas dans sa
 mémoire, le cadre garde les photos les plus récentes. Une carte microSD
 insérée prend le relais de la flash interne ; les photos déjà en flash y sont
 copiées sans retéléchargement. Avec `sd_format`, le cadre formate la carte en
@@ -102,7 +107,12 @@ et garde les 7 jours de prévisions : le carrousel affiche la météo du jour sa
 
 `show.type = "image"` est envoyé au rendez-vous quotidien (heure
 `refresh_time` dans le fuseau du cadre), à un appui sur le bouton, ou si
-l'écran n'affiche pas encore de photo. Le prochain réveil est
+l'écran n'affiche pas encore de photo. `show.type = "pick"` (mêmes champs
+`id, key, url, zsize, crc32, caption, sender`) : photo du carrousel demandée
+dans l'appli (`image_show`), envoyée seulement aux firmwares ≥ 1.3.0
+(`fw_code` ≥ 130) ; elle passe avant la pile, sauf au rendez-vous quotidien
+d'une photo du jour. Le cadre l'affiche, la confirme par `device_ack` (la
+demande est close) et le carrousel reprend à partir d'elle. Le prochain réveil est
 `next_daily_s` (le cadre corrige la dérive de son horloge avec l'heure
 `now` du serveur).
 
@@ -115,6 +125,8 @@ l'écran n'affiche pas encore de photo. Le prochain réveil est
 | `screen_update` | propriétaire | JSON : `name, rotation (0/90/180/270), refresh_time ("HH:MM"), timezone (IANA), carousel, carousel_order (sequential/random), carousel_every (360, 720, 1440, 2880, 10080 minutes), battery_icon (low/always/never), ota, show_date, show_caption, weather, weather_lat, weather_lon, weather_place` ; action `sd_format: true` | réglages validés un par un ; 403 `not_owner` sinon |
 | `upload` | tous | multipart : `p`, `l` (variantes compressées ≤ 700 Ko, 960 000 octets une fois décompressées), `thumb` (JPEG ≤ 250 Ko ; limites de `config.php`, 413 `too_large` au-delà, envoi complet ≤ 1,7 Mo ; 429 `rate_limited` au-delà de 500 photos par jour et par connexion), `sender`, `caption` (≤ 80 caractères, ≤ 180 octets, émojis compris), `dest` (`queue` \| `carousel`) | `queue` : ajoute à la pile (409 `queue_full` au-delà de 100) ; `carousel` (propriétaire) : ajoute au carrousel ; au-delà de la capacité (80, ou 1 000 avec carte SD), la plus ancienne (hors photo affichée) est retirée |
 | `image_delete&img=…` | propriétaire, ou auteur de la photo | — | retire la photo et ses fichiers |
+| `image_show&img=…` | propriétaire, ou auteur de la photo | JSON : `cancel` (facultatif) | « Afficher sur le cadre » : la photo (du carrousel) s'affiche à la prochaine synchronisation ; une nouvelle demande remplace la précédente ; 409 `fw_too_old` (firmware < 1.3.0), 409 `not_in_carousel` |
+| `image_caption&img=…` | propriétaire, ou auteur de la photo | JSON : `caption` (≤ 80 caractères, ≤ 180 octets ; `""` efface) | nouveau message ; le cadre le reprend à sa synchronisation suivante |
 | `image_report&img=…` | tous (clé d'appli obligatoire), sauf l'auteur | JSON : `reason` (`inappropriate`, `privacy`, `other`), `note` (≤ 300 caractères) | noté sur la photo (une fois par appli) et dans le journal `data/reports.php` traité sur `admin.php` ; e-mail à `report_email` s'il est réglé |
 | `sender_block&img=…` | propriétaire | — | bloque l'expéditeur de la photo (empreinte de sa clé d'appli) : toutes ses photos sont retirées, et toute requête de son appli sur ce cadre répond 403 `blocked` |
 | `sender_unblock` | propriétaire | JSON : `id` (de la liste `blocked`) | débloque |
@@ -122,9 +134,10 @@ l'écran n'affiche pas encore de photo. Le prochain réveil est
 
 Vue `screen` : `id, model, width, height, fw, is_owner, has_owner,
 settings{…}, carousel_max, upload_limits{photo, thumb}, palette{black, white, yellow, red, blue, green:
-[r,g,b]}, join_url, current, queue[ids], carousel[ids], images[{id,
+[r,g,b]}, join_url, current, can_show (firmware ≥ 1.3.0), show_request{id, t} | null,
+queue[ids], carousel[ids], images[{id,
 created_at, sender, caption, mine, shown_count, last_shown_at, queued,
-queue_position, show_at, in_carousel, thumb_url, reports (propriétaire seulement),
+queue_position, show_at, in_carousel, carousel_number (1 = la plus ancienne), thumb_url, reports (propriétaire seulement),
 reported_by_me, can_block}], blocked[{id, name, t}] (propriétaire seulement), status{last_sync_at,
 next_wake_at, next_daily_at, battery_mv, battery_pct, plugged, charging, rssi,
 fails, last_reason, storage{…}, sd_format_pending}, history[{t, r, show, pct, chg}]`.
@@ -193,6 +206,6 @@ Si la synchronisation échoue (WiFi absent, mot de passe changé, serveur
 injoignable), le cadre garde ce qu'il affiche, ajoute une petite icône WiFi
 barrée dans un coin et continue son carrousel avec les photos en mémoire. Il
 réessaie une heure plus tard, puis à chaque rendez-vous quotidien ; un appui
-sur le bouton réessaie tout de suite (bip grave si c'est encore impossible,
-et photo suivante du carrousel). L'icône disparaît à la première
+sur « rafraîchir » réessaie tout de suite (bip grave si c'est encore
+impossible) ; les flèches ← / → font défiler le carrousel sans WiFi. L'icône disparaît à la première
 synchronisation réussie.

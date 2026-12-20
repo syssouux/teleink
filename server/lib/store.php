@@ -136,6 +136,7 @@ function tk_default_state(): array
         'last_change_at' => 0,
         'next_daily_at' => 0,
         'pending' => null,
+        'show_req' => null,      // photo du carrousel à afficher (« Afficher sur le cadre ») : {id, t, by}
         'last_sync_at' => 0,
         'next_wake_at' => 0,
         'battery_mv' => null,

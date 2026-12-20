@@ -66,7 +66,7 @@ class _FrameSettingsPageState extends State<FrameSettingsPage> {
       app.storeInfo(updated);
       if (!mounted) return;
       showMessage(context, 'Réglages enregistrés : le cadre les applique à son prochain rendez-vous '
-          '(ou tout de suite par un appui sur son bouton).');
+          '(ou tout de suite par un appui sur son bouton « rafraîchir »).');
       Navigator.of(context).pop();
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message, error: true);
@@ -132,7 +132,7 @@ class _FrameSettingsPageState extends State<FrameSettingsPage> {
         title: const Text('Formater la carte SD ?'),
         content: const Text(
           'Tout ce qu’elle contient sera effacé. Le cadre la préparera à son prochain rendez-vous '
-          '(ou tout de suite par un appui sur son bouton), puis y rangera les photos du carrousel.',
+          '(ou tout de suite par un appui sur son bouton « rafraîchir »), puis y rangera les photos du carrousel.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Annuler')),

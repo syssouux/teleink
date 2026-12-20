@@ -42,6 +42,9 @@ switch ($action) {
         require_post($method);
         device_reset();
         break;
+    case 'device_firmware':
+        device_firmware();
+        break;
     case 'screen':
         app_screen();
         break;
@@ -56,6 +59,14 @@ switch ($action) {
     case 'image_delete':
         require_post($method);
         app_image_delete();
+        break;
+    case 'image_show':
+        require_post($method);
+        app_image_show();
+        break;
+    case 'image_caption':
+        require_post($method);
+        app_image_caption();
         break;
     case 'thumb':
         app_image_file('_t.jpg');
@@ -167,22 +178,81 @@ function device_register(): void
     tk_json_out(['ok' => true, 'id' => $id, 'join_url' => tk_join_url($id)]);
 }
 
+/**
+ * Firmwares proposés : firmware/manifest.php (« <?php return [...]; », illisible
+ * depuis le web) ou firmware/manifest.json.
+ */
+function tk_fw_manifest(): ?array
+{
+    $dir = __DIR__ . '/firmware';
+    if (is_file($dir . '/manifest.php')) {
+        $m = include $dir . '/manifest.php';
+        return is_array($m) ? $m : null;
+    }
+    $m = @json_decode((string)@file_get_contents($dir . '/manifest.json'), true);
+    return is_array($m) ? $m : null;
+}
+
+/** Signature d'un lien de téléchargement du firmware (valable 1 h, pour ce cadre). */
+function tk_fw_sig(string $screenId, string $file, int $exp): string
+{
+    return hash_hmac('sha256', 'fw|' . $screenId . '|' . $file . '|' . $exp, tk_server_secret());
+}
+
+/**
+ * Mise à jour proposée au cadre. Le fichier n'est jamais servi directement (la
+ * version famille contient le code d'inscription) : le lien passe par
+ * api.php, signé pour ce cadre et valable une heure.
+ */
 function ota_offer(array $screen): ?array
 {
     if (empty($screen['settings']['ota'])) {
         return null;
     }
-    $manifest = @json_decode((string)@file_get_contents(__DIR__ . '/firmware/manifest.json'), true);
-    $entry = is_array($manifest) ? ($manifest[$screen['model']] ?? null) : null;
-    if (!$entry || (int)$entry['code'] <= (int)$screen['fw_code']) {
+    $manifest = tk_fw_manifest();
+    $entry = $manifest[$screen['model']] ?? null;
+    if (!is_array($entry) || (int)($entry['code'] ?? 0) <= (int)$screen['fw_code']) {
         return null;
     }
-    $file = basename((string)$entry['file']);
-    if (!is_file(__DIR__ . '/firmware/' . $file)) {
+    $file = basename((string)($entry['file'] ?? ''));
+    if ($file === '' || !is_file(__DIR__ . '/firmware/' . $file)) {
         return null;
     }
+    $exp = tk_now() + 3600;
     return ['code' => (int)$entry['code'], 'version' => (string)($entry['version'] ?? ''),
-        'url' => tk_base_url() . '/firmware/' . rawurlencode($file)];
+        'url' => tk_base_url() . '/api.php?a=device_firmware&screen=' . $screen['id'] . '&f=' . rawurlencode($file)
+            . '&exp=' . $exp . '&sig=' . tk_fw_sig($screen['id'], $file, $exp)];
+}
+
+/** Téléchargement du firmware par le cadre (lien signé donné par device_sync). */
+function device_firmware(): void
+{
+    $id = tk_normalize_id($_GET['screen'] ?? '');
+    $file = basename((string)($_GET['f'] ?? ''));
+    $exp = (int)($_GET['exp'] ?? 0);
+    $sig = (string)($_GET['sig'] ?? '');
+    if (!tk_valid_screen_id($id) || $file === '' || $exp < tk_now()
+        || !hash_equals(tk_fw_sig($id, $file, $exp), $sig)) {
+        tk_error('Lien de mise à jour invalide ou expiré', 403, 'forbidden');
+    }
+    $path = __DIR__ . '/firmware/' . $file;
+    if (!is_file($path)) {
+        tk_error('Fichier introuvable', 404, 'not_found');
+    }
+    if (substr($file, -4) !== '.php') {
+        send_file($path, 'application/octet-stream', false);
+    }
+    // « .bin.php » : le binaire précédé de la ligne de garde (inexploitable même
+    // si le .htaccess du dossier est ignoré par l'hébergeur)
+    $raw = (string)file_get_contents($path);
+    if (strpos($raw, TK_GUARD) === 0) {
+        $raw = substr($raw, strlen(TK_GUARD));
+    }
+    header('Content-Type: application/octet-stream');
+    header('Content-Length: ' . strlen($raw));
+    header('Cache-Control: no-store');
+    echo $raw;
+    exit;
 }
 
 function device_sync(): void
@@ -190,7 +260,7 @@ function device_sync(): void
     [$store, $screen] = device_open();
     $b = tk_json_in();
     $now = tk_now();
-    $reason = in_array($b['reason'] ?? '', ['boot', 'timer', 'button'], true) ? $b['reason'] : 'timer';
+    $reason = in_array($b['reason'] ?? '', ['boot', 'timer', 'button', 'refresh'], true) ? $b['reason'] : 'timer';
     $st = &$screen['state'];
     $st['last_sync_at'] = $now;
     $st['last_reason'] = $reason;
@@ -563,6 +633,75 @@ function app_image_delete(): void
     }
     tk_drop_image($screen, $id);
     $store->deleteImageFiles($id);
+    $store->save($screen);
+    $store->unlock();
+    tk_json_out(['ok' => true, 'screen' => tk_public_screen($screen, $me)]);
+}
+
+/** Photo du cadre modifiable par l'appli : le propriétaire, ou l'auteur de la photo. */
+function require_image_editor(TkScreenStore $store, array $screen, ?string $me, string $what): array
+{
+    $img = tk_find_image($screen, (string)($_GET['img'] ?? ''));
+    if (!$img) {
+        $store->unlock();
+        tk_error('Image inconnue', 404, 'not_found');
+    }
+    if (!tk_is_owner($screen, $me) && ($me === null || ($img['by'] ?? '') !== $me)) {
+        $store->unlock();
+        tk_error('Seul le propriétaire du cadre ou l’auteur de la photo peut ' . $what, 403, 'not_owner');
+    }
+    return $img;
+}
+
+/**
+ * « Afficher sur le cadre » : la photo du carrousel s'affiche à la prochaine
+ * synchronisation du cadre (bouton « rafraîchir », ou rendez-vous quotidien),
+ * puis le carrousel reprend à partir d'elle. JSON {cancel: true} : annule.
+ */
+function app_image_show(): void
+{
+    [$store, $screen] = app_open(true);
+    $me = tk_app_hash();
+    $img = require_image_editor($store, $screen, $me, 'la faire afficher');
+    $b = tk_json_in();
+    if (!empty($b['cancel'])) {
+        if (($screen['state']['show_req']['id'] ?? null) === $img['id']) {
+            $screen['state']['show_req'] = null;
+        }
+    } else {
+        if (!tk_can_pick($screen)) {
+            $store->unlock();
+            tk_error('Le cadre doit d’abord passer au firmware 1.3.0', 409, 'fw_too_old');
+        }
+        if (!in_array($img['id'], tk_carousel_ids($screen), true)) {
+            $store->unlock();
+            tk_error('Seules les photos du carrousel peuvent être affichées à la demande', 409, 'not_in_carousel');
+        }
+        $screen['state']['show_req'] = ['id' => $img['id'], 't' => tk_now(), 'by' => $me];
+    }
+    $store->save($screen);
+    $store->unlock();
+    tk_json_out(['ok' => true, 'screen' => tk_public_screen($screen, $me)]);
+}
+
+/** Nouveau message d'une photo déjà envoyée (vide : sans message). JSON {caption}. */
+function app_image_caption(): void
+{
+    [$store, $screen] = app_open(true);
+    $me = tk_app_hash();
+    $img = require_image_editor($store, $screen, $me, 'modifier son message');
+    $b = tk_json_in();
+    if (!array_key_exists('caption', $b) || !is_string($b['caption'])) {
+        $store->unlock();
+        tk_error('Message manquant', 400, 'bad_request');
+    }
+    $caption = tk_caption($b['caption']);
+    foreach ($screen['images'] as &$i) {
+        if ($i['id'] === $img['id']) {
+            $i['caption'] = $caption;
+        }
+    }
+    unset($i);
     $store->save($screen);
     $store->unlock();
     tk_json_out(['ok' => true, 'screen' => tk_public_screen($screen, $me)]);

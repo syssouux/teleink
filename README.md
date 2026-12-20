@@ -1,181 +1,188 @@
-# TeleInk — cadre photo familial e-ink couleur
+# TeleInk — a family colour e-ink photo frame
 
-Un cadre **Seeed reTerminal E1004** (13,3", Spectra 6, 1200 × 1600) chez les
-grands-parents ; toute la famille y envoie des photos depuis son téléphone.
-Le cadre se connecte **une fois par jour** et tient des mois sur sa batterie.
+*[Version française](README.fr.md)*
+
+A **Seeed reTerminal E1004** frame (13.3", Spectra 6, 1200 × 1600) at the
+grandparents' house; the whole family sends photos to it from their phones.
+The frame connects **once a day** and runs for months on its battery.
 
 ```
- Téléphone (appli TeleInk)           Serveur PHP (HTTPS)                    Cadre E1004 (ESP32-S3)
- ─────────────────────────           ─────────────────────────              ──────────────────────
- Galerie → Partager → TeleInk  ──►   pile « photo du jour » par cadre  ◄── WiFi 1×/jour (ou bouton)
- recadrage, petit mot (facult.)      carrousel (liste), réglages           photo du jour + carrousel
- tramage 6 couleurs, 2 sens          donne à chaque cadre le sens          en flash (~90) ou sur SD
- propriétaire / invités              qui lui correspond                    → défile sans WiFi (≥ 6 h)
- appairage Bluetooth (WiFi)  ──────────────────────────────────────────►  bandeau : mot, date, météo
-                                                    Open-Meteo  ◄──────── prévisions du jour (HTTPS)
+ Phone (TeleInk app)                  PHP server (HTTPS)                     E1004 frame (ESP32-S3)
+ ───────────────────                  ──────────────────                     ──────────────────────
+ Gallery → Share → TeleInk     ──►    "photo of the day" queue per frame ◄── WiFi once a day (or button)
+ crop, short message (optional)       carousel (list), settings              photo of the day + carousel
+ 6-colour dithering, both             gives each frame the orientation       in flash (~90) or on SD
+ orientations                         that fits it                           → cycles offline (≥ 6 h)
+ owner / guests
+ Bluetooth pairing (WiFi)     ──────────────────────────────────────────►   footer: message, date, weather
+                                                     Open-Meteo  ◄────────  today's forecast (HTTPS)
 ```
 
-![Écrans du cadre](docs/ecrans_cadre.png)
+The app, the frame's screens and the docs in subfolders are in French.
 
-![Bandeau : message, date, météo](docs/bandeau.png)
+![Frame screens](docs/ecrans_cadre.png)
 
-![Pictogrammes météo et émojis sur les 6 encres](docs/meteo_emojis.png)
+![Footer: message, date, weather](docs/bandeau.png)
 
-## Ce que fait le système
+![Weather icons and emoji on the 6 inks](docs/meteo_emojis.png)
 
-| Objectif | Où c'est fait |
+## What it does
+
+| Feature | Where |
 |---|---|
-| Un identifiant par écran, jamais affiché : l'appli le récupère en Bluetooth | firmware (`store.c`) + appli |
-| **Propriétaire** = le téléphone qui a installé le cadre : lui seul règle le cadre (nom, sens, heure, carrousel, icône batterie, mises à jour) et gère le carrousel | serveur (`owners`) + appli |
-| **Invités** (lien reçu) : envoient des photos, retirent les leurs | serveur + appli |
-| 1 connexion par jour ; bouton = photo suivante tout de suite | serveur (`logic.php`) + firmware |
-| Plusieurs cadres par appli, plusieurs personnes par cadre | appli (liste locale) + serveur |
-| Invitation par WhatsApp / SMS / mail : un lien qui ouvre l'appli et ajoute le cadre (sinon : page d'installation de l'appli) | appli → `join.php` → appli |
-| Icône batterie faible, éclair en charge, bandeau « batterie vide » | firmware (`ui.c`) |
-| **WiFi perdu** : petite icône WiFi barrée, le cadre continue (carrousel compris) ; nouveau WiFi = appui long 5 s | firmware |
-| **Remise à zéro** : bouton maintenu 10 s → tout est effacé, ici et sur le serveur | firmware + serveur + appli |
-| Écrans du cadre épurés : illustration en couleurs pures + une phrase, aucun code | firmware (`ui.c`, `tools/gen_artwork.py`) |
-| Configuration sans code : le téléphone se connecte au cadre le plus proche, qui bipe | firmware (`ble_prov.c`) + appli |
-| Plusieurs photos envoyées = **pile** : une nouvelle photo du jour, dans l'ordre | serveur |
-| **Carrousel gardé dans le cadre** : ~90 photos en flash interne (LittleFS), des milliers si une **carte microSD** est insérée (elle prend le relais) ; il les fait défiler au rythme choisi (6 h au moins, 24 h par défaut), sans WiFi ; une photo du jour passe devant puis le rejoint | firmware (`photos.c`, `main.c`) + serveur |
-| **Petit mot** facultatif avec chaque photo, **émojis compris**, affiché sur le cadre avec le prénom de l'expéditeur | appli + serveur + firmware (`emoji.c`) |
-| **Bandeau blanc en bas** (options du cadre) : message de la photo, date du jour, météo du jour (lieu cherché par nom ou position du téléphone) | firmware (`ui.c`, `weather.c`) + appli |
-| Liaisons chiffrées (HTTPS, adresse `pages-perso.free.fr` ; les anciennes adresses Free en clair sont converties d'elles-mêmes) et **mises à jour du firmware signées** (RSA-3072) | firmware + serveur + appli |
-| **Serveur familial fermé** : aucune adresse préréglée dans l'appli ; la version famille du firmware donne l'adresse à l'appli en Bluetooth et porte un code d'inscription, la version publique n'a ni l'un ni l'autre | firmware + serveur + appli |
-| **Modération** : conditions d'utilisation acceptées avant le premier envoi, « Signaler » sur chaque photo, le propriétaire bloque un expéditeur, l'administrateur traite les signalements sur `admin.php` | appli + serveur |
-| Garde-fous du serveur : taille maximale des envois (700 Ko par photo, 250 Ko par vignette), limites par connexion (5 nouveaux cadres et 500 photos par jour), adresses IP jamais enregistrées | serveur |
-| Galerie → Partager → TeleInk → choix des cadres → c'est envoyé | appli (Android direct, iOS via extension) |
-| Une seule photo pour des cadres portrait **et** paysage : le téléphone la prépare dans les deux sens, le serveur donne à chaque cadre la bonne (bandes blanches si le format ne colle pas) | appli + serveur |
-| Floyd-Steinberg sur le téléphone, rendu « vibrant » pour Spectra 6, sans réglage | appli (`imaging/pipeline.dart`) |
+| One ID per frame, never displayed: the app reads it over Bluetooth | firmware (`store.c`) + app |
+| **Owner** = the phone that set the frame up: only it changes the frame's settings (name, orientation, time, carousel, battery icon, updates) and manages the carousel | server (`owners`) + app |
+| **Guests** (invited by link): send photos, remove their own | server + app |
+| One connection a day; frame buttons: ← / → previous / next photo **without WiFi**, "refresh" = sync now | server (`logic.php`) + firmware |
+| **Show on frame** a chosen carousel photo (each photo is numbered in the app); **edit the message** of a photo already sent | app + server + firmware 1.3 |
+| Several frames per app, several people per frame | app (local list) + server |
+| Invitations via WhatsApp / SMS / e-mail: a link that opens the app and adds the frame (or the app's install page) | app → `join.php` → app |
+| Low-battery icon, charging bolt, "battery empty" banner | firmware (`ui.c`) |
+| **WiFi lost**: small crossed-out WiFi icon, the frame keeps going (carousel included); new WiFi = 5 s long press | firmware |
+| **Factory reset**: hold a button for 10 s → everything is erased, on the frame and on the server | firmware + server + app |
+| Clean frame screens: a pure-colour illustration and one sentence, no codes | firmware (`ui.c`, `tools/gen_artwork.py`) |
+| Setup without codes: the phone connects to the nearest frame, which beeps | firmware (`ble_prov.c`) + app |
+| Several photos sent = a **queue**: one new photo of the day, in order | server |
+| **Carousel stored in the frame**: ~90 photos in internal flash (LittleFS), thousands with a **microSD card** (it takes over); cycles at the chosen pace (6 h minimum, 24 h by default), in order or at random, without WiFi; a photo of the day goes first, then joins it | firmware (`photos.c`, `main.c`) + server |
+| Optional **short message** with each photo, **emoji included**, shown on the frame with the sender's first name | app + server + firmware (`emoji.c`) |
+| **White footer** (frame options): the photo's message, today's date, today's weather (place by name or phone location) | firmware (`ui.c`, `weather.c`) + app |
+| Encrypted links (HTTPS; old plain-HTTP addresses of the free.fr host are upgraded automatically) and **signed firmware updates** (RSA-3072), downloaded through a signed, time-limited link | firmware + server + app |
+| **Closed family server**: no server preset in the app; the "family" firmware build gives the server address to the app over Bluetooth and carries a registration code, the public build has neither | firmware + server + app |
+| **Moderation**: terms of use accepted before the first upload, "Report" on every photo, the owner can block a sender, the admin reviews reports on `admin.php` | app + server |
+| Server safeguards: maximum upload size (700 KB per photo, 250 KB per thumbnail), per-connection limits (5 new frames and 500 photos a day), IP addresses never stored | server |
+| Gallery → Share → TeleInk → pick frames → sent | app (Android directly, iOS through a share extension) |
+| One photo for portrait **and** landscape frames: the phone prepares both, the server gives each frame the right one (white bars if the aspect ratio doesn't match) | app + server |
+| Floyd–Steinberg on the phone, "vibrant" rendering tuned for Spectra 6, no settings | app (`imaging/pipeline.dart`) |
 
-![Rendu](docs/apercu_rendu.jpg)
+![Rendering](docs/apercu_rendu.jpg)
 
-Le traitement d'image (sur le téléphone, automatique) : recadrage au doigt
-(format portrait 3:4 ou paysage 4:3, zoom), rééchantillonnage en lumière
-linéaire, retouche dans l'espace Oklab (niveaux automatiques, netteté, courbe
-en S, saturation + vibrance qui épargne la peau et les gris), compression vers
-la vraie plage du panneau et adaptation à son blanc, puis Floyd-Steinberg en
-serpentin sur les **couleurs mesurées** des 6 encres. Les zones grises sont
-tramées en noir et blanc seulement (pas de « bruit » rouge/vert dans les gris).
-Le résultat est produit deux fois — cadre en portrait et cadre en paysage — et
-compressé (≈ 150 à 450 Ko chacun).
+Image processing (on the phone, automatic): crop with a finger (portrait 3:4
+or landscape 4:3, zoom), resampling in linear light, adjustments in the Oklab
+space (auto levels, sharpening, S-curve, saturation + vibrance that spares
+skin tones and greys), compression to the panel's real gamut and adaptation
+to its white point, then serpentine Floyd–Steinberg on the **measured colours**
+of the 6 inks. Grey areas are dithered with black and white only (no red/green
+"noise" in the greys). The result is produced twice — portrait and landscape
+frame — and compressed (≈ 150 to 450 KB each).
 
-## Mise en route (dans l'ordre)
+## Getting started (in this order)
 
-1. **Serveur** — copier `server/` sur l'hébergement : voir [server/README.md](server/README.md).
-2. **Firmware** — flasher le cadre depuis le navigateur avec les binaires de
-   la page *Releases* du dépôt (version publique : l'appli donne l'adresse du
-   serveur pendant la configuration), voir
-   [firmware/prebuilt/](firmware/prebuilt/README.md) ; ou compiler avec
-   ESP-IDF, y compris une version « famille » avec votre serveur et votre code
-   d'inscription gravés : [firmware/README.md](firmware/README.md).
-3. **Appli** — générer les projets Android/iOS et installer : voir [app/README.md](app/README.md) ;
-   publication sur Google Play (test interne pour la famille) :
-   [docs/store/GOOGLE_PLAY.md](docs/store/GOOGLE_PLAY.md).
-4. Allumer le cadre → il affiche « Bonjour ! » (et un petit QR code pour
-   télécharger l'appli) → dans l'appli, à côté du cadre : « Ajouter un cadre »
-   → « Configurer un cadre » → le cadre bipe → choisir le WiFi, le nom, portrait
-   ou paysage → le cadre affiche son écran d'accueil. Ce téléphone devient le
-   **propriétaire** du cadre. L'appli n'a aucun serveur préréglé : avec la
-   version famille, elle lit l'adresse dans le cadre ; avec la version
-   publique, elle la demande (options avancées).
-5. « Inviter un proche » dans la page du cadre → WhatsApp, SMS… Le proche
-   touche le lien : l'appli s'ouvre et le cadre est ajouté (en invité). Le
-   lien contient l'adresse du serveur : l'appli du proche la retient pour
-   la suite, sans rien saisir.
+1. **Server** — copy `server/` to any PHP host: see [server/README.md](server/README.md).
+2. **Firmware** — flash the frame from the browser or with esptool, using the
+   binaries on the repository's *Releases* page (public build: the app gives
+   the server address during setup), see
+   [firmware/prebuilt/](firmware/prebuilt/README.md); or build with ESP-IDF,
+   including a "family" build with your server and registration code baked
+   in: [firmware/README.md](firmware/README.md).
+3. **App** — generate the Android/iOS projects and install: see
+   [app/README.md](app/README.md); publishing on Google Play (internal testing
+   for the family): [docs/store/GOOGLE_PLAY.md](docs/store/GOOGLE_PLAY.md).
+4. Switch the frame on → it shows "Bonjour !" (and a small QR code to get the
+   app) → in the app, next to the frame: "Ajouter un cadre" → "Configurer un
+   cadre" → the frame beeps → choose the WiFi, the name, portrait or
+   landscape → the frame shows its home screen. This phone becomes the
+   frame's **owner**. The app has no preset server: with the family build it
+   reads the address from the frame; with the public build it asks for it
+   (advanced options).
+5. "Inviter un proche" on the frame's page → WhatsApp, SMS… The relative taps
+   the link: the app opens and the frame is added (as a guest). The link
+   carries the server address: the relative's app keeps it, nothing to type.
 
-Le Bluetooth n'est allumé que pendant la configuration (premier démarrage ou
-bouton maintenu 5 s) et s'éteint au bout de 15 minutes : allumé en permanence,
-il viderait la batterie en quelques jours.
+Bluetooth is only on during setup (first boot, or a button held for 5 s) and
+turns off after 15 minutes: left on, it would drain the battery in a few days.
 
-## Utilisation au quotidien
+## Everyday use
 
-- **Envoyer** : dans la galerie, sélectionner une ou plusieurs photos →
-  Partager → TeleInk → recadrer si besoin (pincer pour zoomer, glisser) →
-  les cadres habituels sont déjà cochés → Envoyer. Le propriétaire choisit en
-  plus « Photo du jour » ou « Carrousel ».
-- **Photo du jour** : affichée au rendez-vous quotidien (heure réglable), une
-  par jour dans l'ordre d'envoi, puis elle rejoint le carrousel.
-- **Petit mot** : à l'envoi, une ligne facultative sous chaque photo
-  (« Joyeux anniversaire Papi ! 🎂 »), émojis compris. Le cadre l'affiche dans
-  son bandeau en italique, avec le prénom de l'expéditeur ; les émojis sont
-  dessinés en couleurs (Twemoji adaptés aux 6 encres).
-- **Carrousel** (propriétaire) : environ 90 photos gardées dans le cadre (des
-  milliers avec une carte microSD), qui en change toutes les 6 h, 12 h, chaque
-  jour (par défaut), tous les 2 jours ou chaque semaine, dans l'ordre ou au
-  hasard. Les plus anciennes laissent la place aux nouvelles.
-- **Bandeau du bas** (réglages du cadre) : message des photos, date du jour,
-  météo du jour (icône, mini / maxi) pour une ville ou la position du
-  téléphone. Pas d'heure : l'écran couleur met une vingtaine de secondes à se
-  redessiner et le cadre dort entre deux photos — une horloge viderait la
-  batterie en quelques semaines.
-- **Carte microSD** (facultative) : insérée dans le cadre, elle prend le relais
-  de la mémoire interne (FAT32 ; sinon « Formater la carte SD » dans l'appli).
-- **Sur le cadre** : un appui court sur un bouton = photo suivante tout de
-  suite (≈ 30 s le temps du WiFi et de l'affichage).
-- **WiFi perdu** (nouvelle box, mot de passe changé) : le cadre affiche une
-  petite icône WiFi barrée et continue d'afficher ses photos. Pour lui donner
-  le nouveau WiFi : bouton maintenu 5 s jusqu'au double bip, puis « Configurer
-  un cadre » dans l'appli. Il garde son identifiant, ses réglages et ses photos.
-- **Repartir de zéro** (cadre donné, revendu, ou tout recommencer) : bouton
-  maintenu **10 s** — double bip à 5 s, on continue d'appuyer — jusqu'aux
-  trois bips descendants. Le cadre prévient le serveur (qui efface ses photos,
-  son propriétaire et ses invités), efface ses photos (flash, et dossier
-  `teleink/` de la carte SD — le reste de la carte n'est pas touché), son WiFi
-  et ses réglages, puis redémarre sur « Bonjour ! » avec un **nouvel
-  identifiant**. Dans les applis qui le suivaient, il apparaît « remis à zéro »
-  (à retirer). Relâcher entre 5 et 10 s = simple changement de WiFi.
-- **Sens du cadre** : réglages du cadre → Portrait / Paysage (+ « à l'envers »).
-  Les photos déjà envoyées suivent : le cadre télécharge l'autre version.
-- **Batterie** : icône discrète en haut à droite sous 15 %, éclair quand il
-  est branché ; sous 3,35 V, bandeau « Batterie vide » puis arrêt propre.
+- **Send**: in the gallery, select one or more photos → Share → TeleInk →
+  crop if needed (pinch to zoom, drag) → the usual frames are already ticked
+  → Send. The owner also chooses "Photo du jour" (photo of the day) or
+  "Carrousel".
+- **Photo of the day**: shown at the daily slot (time adjustable), one a day
+  in the order sent, then it joins the carousel.
+- **Short message**: an optional line under each photo ("Happy birthday
+  Grandpa! 🎂"), emoji included. The frame shows it in its footer in italics,
+  with the sender's first name; emoji are drawn in colour (Twemoji adapted to
+  the 6 inks).
+- **Carousel** (owner): about 90 photos kept in the frame (thousands with a
+  microSD card), changed every 6 h, 12 h, daily (default), every 2 days or
+  weekly, in order or at random. The oldest make room for new ones.
+- **Footer** (frame settings): photo messages, today's date, today's weather
+  (icon, min / max) for a town or the phone's location. No clock: the colour
+  screen takes about twenty seconds to redraw and the frame sleeps between
+  photos — a clock would drain the battery in a few weeks.
+- **microSD card** (optional): inserted in the frame, it takes over from the
+  internal memory (FAT32; otherwise "Formater la carte SD" in the app).
+- **On the frame** (firmware 1.3): **→** next photo, **←** previous carousel
+  photo, without WiFi (≈ 25 s to redraw the screen; in random mode, ← really
+  goes back to the earlier photos). **Refresh**: sync now — waiting photo of
+  the day, photo requested from the app, new settings and messages; otherwise
+  the screen doesn't change.
+- **In the app**: tap a carousel photo → "Afficher sur le cadre" (show on
+  frame: it appears at the next sync; press "refresh" on the frame to see it
+  right away), "Modifier le message" (edit message). Each carousel photo
+  shows its number (the order used by the "in order" mode).
+- **WiFi lost** (new router, changed password): the frame shows a small
+  crossed-out WiFi icon and keeps showing its photos. To give it the new WiFi:
+  hold a button for 5 s until the double beep, then "Configurer un cadre" in
+  the app. It keeps its ID, settings and photos.
+- **Start over** (frame given away, sold, or a fresh start): hold a button for
+  **10 s** — double beep at 5 s, keep pressing — until the three descending
+  beeps. The frame tells the server (which erases its photos, owner and
+  guests), erases its photos (flash, and the `teleink/` folder of the SD card —
+  the rest of the card is untouched), its WiFi and settings, then restarts on
+  "Bonjour !" with a **new ID**. In the apps that followed it, it shows as
+  reset (to be removed). Releasing between 5 and 10 s = WiFi change only.
+- **Orientation**: frame settings → Portrait / Landscape (+ upside down).
+  Photos already sent follow: the frame downloads the other version.
+- **Battery**: discreet icon at the top right below 15 %, a bolt when plugged
+  in; below 3.35 V, a "battery empty" banner then a clean shutdown.
 
-## Contenu du dépôt
+## Repository layout
 
 ```
-firmware/   ESP-IDF 6.0 (C) — compile sans avertissement, binaire signé ≈ 2,1 Mo
-server/     PHP 7.4 → 8.5, sans base de données (fichiers JSON) + tests
-app/        Flutter 3.38+ (Android et iOS) : code Dart, script de config, icône
-docs/       PROTOCOLE.md (API + Bluetooth), images
-LICENSES.md licences des composants tiers
+firmware/   ESP-IDF 6.0 (C) — builds with no warnings, signed binary ≈ 2.1 MB
+server/     PHP 7.4 → 8.5, no database (JSON files) + tests
+app/        Flutter 3.38+ (Android and iOS): Dart code, platform setup script, icon
+docs/       PROTOCOLE.md (API + Bluetooth), images, store listing
+LICENSES.md third-party licences
 ```
 
-## État des vérifications
+## Verification status
 
-- Firmware : compilé avec ESP-IDF 6.0.3 pour l'ESP32-S3, **zéro avertissement**,
-  binaire signé ; écrans et bandeau rendus et contrôlés sur PC (images
-  ci-dessus) ; stockage des photos testé sur PC (ajout, ordre, index de
-  secours, fichiers orphelins, copie flash → SD, 1 500 photos).
-  Pas encore testé sur un vrai E1004 : voir la liste de contrôle dans
+- Firmware: built with ESP-IDF 6.0.3 for the ESP32-S3, **zero warnings**,
+  signed binary; screens and footer rendered and checked on a PC (images
+  above); photo storage tested on a PC (add, order, fallback index, orphan
+  files, flash → SD copy, 1,500 photos). Version 1.2 runs on a real E1004
+  (flashing, Bluetooth setup, sync, display); the 1.3 buttons and "show on
+  frame" have not been tried on the device yet — see the checklist in
   `firmware/README.md`.
-- Serveur : suite de tests de bout en bout (`server/tests/test_api.py`) —
-  pile, carrousel, propriétaire / invités, bouton, orientation, messages,
-  bandeau, fuseau horaire, carte SD, anciennes données, OTA, remise à zéro,
-  tailles maximales, limites par connexion, HTTPS : tout passe.
-- Appli : syntaxe de tous les fichiers Dart vérifiée ; elle n'a pas pu être
-  compilée ici (pas de SDK Flutter dans cet environnement) — `flutter analyze`
-  puis `flutter test` sont les premières choses à lancer.
-- Tramage : algorithme validé sur photos réelles par une réplique exacte
-  (images ci-dessus).
+- Server: end-to-end test suite (`server/tests/test_api.py`) — queue,
+  carousel, owner / guests, buttons, photo requests, message edits,
+  orientation, footer, time zone, SD card, old data, signed OTA links, factory
+  reset, size limits, per-connection limits, HTTPS: all passing.
+- App: `flutter analyze` with no errors or warnings, `flutter test` passing,
+  release bundle built with Flutter 3.50.3.
+- Dithering: algorithm validated on real photos with an exact replica (images
+  above).
 
-## Licences et crédits
+## Licences and credits
 
-Code TeleInk : à vous. Textes complets des licences tierces : [LICENSES.md](LICENSES.md). Dépendances : pilote d'écran et méthode de tramage
-inspirés de [aitjcize/esp32-photoframe](https://github.com/aitjcize/esp32-photoframe) (MIT),
-brochage d'après Seeed (MIT), polices Nunito et Lora (SIL OFL 1.1), émojis
-Twemoji (CC BY 4.0), cJSON (MIT),
-QR Code generator de Nayuki (MIT), esp_littlefs (MIT) et littlefs (BSD-3),
-universal_ble (BSD-3), geolocator (MIT), paquets Flutter (BSD/MIT/Apache).
-Météo : [Open-Meteo.com](https://open-meteo.com) (données CC BY 4.0).
+TeleInk code: MIT licence (see `LICENSE`). Full third-party licence texts:
+[LICENSES.md](LICENSES.md). Dependencies: display driver and dithering
+approach inspired by [aitjcize/esp32-photoframe](https://github.com/aitjcize/esp32-photoframe) (MIT),
+pinout from Seeed (MIT), Nunito and Lora fonts (SIL OFL 1.1), Twemoji emoji
+(CC BY 4.0), cJSON (MIT), Nayuki's QR Code generator (MIT), esp_littlefs (MIT)
+and littlefs (BSD-3), universal_ble (BSD-3), geolocator (MIT), Flutter packages
+(BSD/MIT/Apache). Weather: [Open-Meteo.com](https://open-meteo.com) (data
+CC BY 4.0). TeleInk is an independent project, not affiliated with Seeed Studio.
 
-**Fichiers privés**, à ne jamais publier (le `.gitignore` les écarte déjà) :
-votre clé de signature (`firmware/keys/*.pem`), votre version famille
-(`firmware/sdkconfig.famille`, modèle : `sdkconfig.famille.example`), et dans
-`server/config.php` déployé : `register_code` et `admin_token`. Pour l'appli :
-`app/android/key.properties` et la clé d'envoi `*.jks`.
+**Private files**, never to be published (`.gitignore` already excludes them):
+your signing key (`firmware/keys/*.pem`), your family build
+(`firmware/sdkconfig.famille`, template: `sdkconfig.famille.example`), and in
+your deployed `server/config.php`: `register_code` and `admin_token`. For the
+app: `app/android/key.properties` and the upload key `*.jks`.
 
-**Clé de signature du firmware** : à générer vous-même (voir
-`firmware/keys/README.md`). Les binaires des *Releases* sont signés avec la
-clé de l'auteur : un cadre flashé avec eux n'accepte, à distance, que les
-mises à jour publiées ici ; avec votre propre clé, compilez et flashez votre
-propre firmware.
+**Firmware signing key**: generate your own (see `firmware/keys/README.md`).
+The *Releases* binaries are signed with the author's key: a frame flashed with
+them only accepts remote updates published here; with your own key, build and
+flash your own firmware.

@@ -1,4 +1,4 @@
-# Firmware précompilé (version 1.2.0)
+# Firmware précompilé (version 1.3.0)
 
 Pour flasher le cadre sans installer ESP-IDF. Les 4 fichiers sont dans
 l'archive `teleink-firmware-<version>.zip` de la page *Releases* du dépôt
@@ -13,12 +13,6 @@ et votre code d'inscription gravés, se compile (voir `firmware/README.md`).
 flashé avec ces binaires n'accepte à distance que les mises à jour signées
 avec cette même clé (celles des *Releases*). Avec votre propre clé, compilez
 votre firmware. Les 4 fichiers sont nécessaires au premier flash.
-
-Sous Windows, le cadre apparaît comme un port « USB-SERIAL CH340 » ; si la
-connexion échoue, passez-le en mode téléchargement : bouton **Boot** maintenu,
-appui sur **Reset**, puis relâcher **Boot**. Conseillé au premier flash :
-*Erase Flash* avant *Program* (efface le firmware d'origine et ses données ;
-le firmware Seeed se réinstalle depuis leur outil web).
 
 ## Depuis le navigateur (Chrome ou Edge, sans rien installer)
 
@@ -35,13 +29,26 @@ le firmware Seeed se réinstalle depuis leur outil web).
 
 3. *Program*, puis débrancher/rebrancher ou appuyer sur un bouton.
 
-## En ligne de commande
+## En ligne de commande (le plus fiable, Windows compris)
+
+1. `pip install esptool` ; le port est « USB-SERIAL CH340K (COMx) » dans le
+   Gestionnaire de périphériques.
+2. Mode téléchargement à la main : **Boot** maintenu, appui sur **Reset**,
+   puis relâcher **Boot** (l'écran ne change pas).
+3. Aussitôt, depuis le dossier des 4 fichiers (`-e` efface toute la mémoire
+   avant d'écrire ; `--before no-reset` : esptool ne redémarre pas la puce,
+   ce qui la ferait sortir du mode téléchargement) :
 
 ```sh
-pip install esptool
-esptool --chip esp32s3 -b 460800 write_flash --flash_mode dio --flash_freq 80m --flash_size 32MB \
+esptool --chip esp32s3 -p COM4 --before no-reset -b 115200 write-flash -e \
   0x0 bootloader.bin 0x8000 partition-table.bin 0xf000 ota_data_initial.bin 0x20000 teleink.bin
 ```
 
-Pour les mises à jour suivantes, seul `teleink.bin` change : elles peuvent se
-faire à distance (voir `server/firmware/README.txt`).
+4. À la fin, appuyer sur **Reset**.
+
+## Mise à jour à distance (cadre déjà en 1.1 ou plus)
+
+Seul `teleink.bin` change : déposez-le sur le serveur, dans `firmware/`, avec
+un `manifest.json` (voir `server/firmware/README.txt`). Chaque cadre dont
+l'option « Mises à jour automatiques » est active l'installe à son réveil
+suivant (bouton « rafraîchir » pour le faire tout de suite).

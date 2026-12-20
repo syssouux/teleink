@@ -1,0 +1,8 @@
+# Les firmwares (la version famille contient le code d'inscription) passent par api.php
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order deny,allow
+    Deny from all
+</IfModule>

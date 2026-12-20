@@ -20,15 +20,15 @@ const _snapLoss = 0.08; // même règle que le traitement (pipeline.dart)
 
 /// Caractères que le cadre sait afficher : latin (accents compris), ponctuation,
 /// symboles et émojis (séquences composées, drapeaux, touches 1️⃣ comprises).
-final _captionChars = FilteringTextInputFormatter.allow(RegExp(
+final captionChars = FilteringTextInputFormatter.allow(RegExp(
   r'[\u0020-\u017F\u2000-\u2BFF\u3030\u303D\u3297\u3299\uFE0E\uFE0F\u20E3'
   r'\u{1F000}-\u{1FAFF}\u{E0020}-\u{E007F}]',
   unicode: true,
 ));
 
 /// Le cadre garde 180 octets par message (un émoji en prend 4, une famille 18).
-class _Utf8Limit extends TextInputFormatter {
-  const _Utf8Limit(this.max);
+class Utf8Limit extends TextInputFormatter {
+  const Utf8Limit(this.max);
   final int max;
 
   @override
@@ -404,7 +404,7 @@ class _SendPageState extends State<SendPage> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             for (final l in lines) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(l)),
             if (queued.isNotEmpty)
-              Text('Un appui sur le bouton du cadre l’affiche tout de suite.', style: t.bodySmall),
+              Text('Un appui sur le bouton « rafraîchir » du cadre l’affiche tout de suite.', style: t.bodySmall),
             for (final f in failures)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -522,7 +522,7 @@ class _SendPageState extends State<SendPage> {
           enabled: !_sending,
           maxLength: 80,
           textCapitalization: TextCapitalization.sentences,
-          inputFormatters: [_captionChars, const _Utf8Limit(180)],
+          inputFormatters: [captionChars, const Utf8Limit(180)],
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
             hintText: 'Un petit mot avec la photo (facultatif) 🙂',
